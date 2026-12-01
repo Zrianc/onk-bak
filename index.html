@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Čovječe ne ljuti se 3D</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <div id="setup" class="panel center">
+    <h1>Čovječe ne ljuti se <span>3D</span></h1>
+    <p class="sub">Odaberi tko igra za koju boju</p>
+    <div id="setupPlayers"></div>
+    <label class="opt"><input type="checkbox" id="fastAi" checked> Brže računalo</label>
+    <label class="opt"><input type="checkbox" id="autoMove" checked> Automatski odigraj jedini mogući potez</label>
+    <label class="opt"><input type="checkbox" id="soundOn" checked> Zvuk</label>
+    <button id="startBtn" class="big">Igraj!</button>
+    <details class="rules">
+      <summary>Pravila</summary>
+      <ul>
+        <li>Figura izlazi iz kućice samo kad baciš <b>6</b>.</li>
+        <li>Nakon šestice bacaš ponovno.</li>
+        <li>Dok nemaš figuru na stazi, imaš <b>3 pokušaja</b> da dobiješ šesticu.</li>
+        <li>Staneš li na protivničku figuru, ona se vraća u svoju kućicu.</li>
+        <li>Ne možeš stati na vlastitu figuru niti „preskočiti” kraj cilja.</li>
+        <li>Pobjeđuje tko prvi dovede sve 4 figure u cilj.</li>
+      </ul>
+      <p class="hint">Kocku baciš klikom na nju, gumbom ili razmaknicom. Figuru biraš klikom ili tipkama 1–4. Ploču vrtiš povlačenjem, zumiraš kotačićem ili s dva prsta.</p>
+    </details>
+  </div>
+
+  <div id="hud" class="hidden">
+    <div id="players" class="panel"></div>
+    <button id="menuBtn" class="panel small" title="Izbornik">☰</button>
+    <div id="bottom">
+      <div id="msg" class="panel"></div>
+      <button id="rollBtn" class="big">🎲 Baci kocku</button>
+    </div>
+  </div>
+
+  <div id="win" class="panel center hidden">
+    <h2 id="winText"></h2>
+    <button id="againBtn" class="big">Nova igra</button>
+  </div>
+
+  <noscript>Za igru je potreban JavaScript.</noscript>
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
