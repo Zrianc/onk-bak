@@ -4,7 +4,17 @@ Klasična društvena igra u 3D-u, izravno u pregledniku (Three.js, bez instalaci
 
 **Igraj:** https://zrianc.github.io/onk-bak/
 
+## Online igra s prijateljima
+1. Upiši ime i klikni **Napravi novu sobu**.
+2. Pošalji prijateljima **kod sobe** ili **poveznicu** (gumb „Kopiraj poveznicu”).
+3. Oni upišu ime i kliknu **Pridruži se**. Svatko može kliknuti „Sjedni” da odabere slobodnu boju.
+4. Domaćin prazna mjesta može popuniti računalom i klikne **Započni igru**.
+
+Igrači se spajaju izravno preko preglednika (WebRTC, [PeerJS](https://peerjs.com)), pa nije potreban poseban poslužitelj.
+Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igrač izađe, umjesto njega nastavlja računalo.
+
 ## Mogućnosti
+- online soba za do 4 igrača ili igra na jednom uređaju
 - 2–4 igrača: svaka boja može biti igrač, računalo ili isključena
 - animirana 3D kocka i figure koje skakuću polje po polje
 - izbacivanje protivničkih figura, 3 pokušaja za šesticu, ponovno bacanje nakon 6
@@ -26,4 +36,5 @@ python3 -m http.server
 - `index.html` – stranica i sučelje
 - `style.css` – izgled
 - `js/rules.js` – pravila igre i računalni protivnik
-- `js/game.js` – 3D scena, animacije i tijek igre
+- `js/net.js` – spajanje igrača (PeerJS)
+- `js/game.js` – 3D scena, animacije, soba i tijek igre

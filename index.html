@@ -17,14 +17,22 @@
 <body>
   <canvas id="scene"></canvas>
 
-  <div id="setup" class="panel center">
+  <div id="menu" class="panel center hidden">
     <h1>Čovječe ne ljuti se <span>3D</span></h1>
-    <p class="sub">Odaberi tko igra za koju boju</p>
-    <div id="setupPlayers"></div>
-    <label class="opt"><input type="checkbox" id="fastAi" checked> Brže računalo</label>
-    <label class="opt"><input type="checkbox" id="autoMove" checked> Automatski odigraj jedini mogući potez</label>
+    <p class="sub">Igraj s prijateljima online ili na jednom uređaju</p>
+    <label class="field">Tvoje ime
+      <input id="name" maxlength="16" placeholder="npr. Ivan" autocomplete="nickname">
+    </label>
+    <p id="joinHint" class="hint hidden">Pozvan si u sobu – upiši ime i klikni „Pridruži se”.</p>
+    <div class="join">
+      <input id="codeInput" maxlength="8" placeholder="KOD SOBE" autocomplete="off">
+      <button id="joinBtn" class="btn">Pridruži se</button>
+    </div>
+    <button id="hostBtn" class="big">Napravi novu sobu</button>
+    <p id="menuErr" class="err"></p>
+    <div class="divider"><span>ili</span></div>
+    <button id="localBtn" class="btn ghost">Igra na jednom uređaju</button>
     <label class="opt"><input type="checkbox" id="soundOn" checked> Zvuk</label>
-    <button id="startBtn" class="big">Igraj!</button>
     <details class="rules">
       <summary>Pravila</summary>
       <ul>
@@ -39,6 +47,28 @@
     </details>
   </div>
 
+  <div id="localSetup" class="panel center hidden">
+    <h2>Igra na jednom uređaju</h2>
+    <p class="sub">Odaberi tko igra za koju boju</p>
+    <div id="setupPlayers"></div>
+    <label class="opt"><input type="checkbox" id="fastAi" checked> Brže računalo</label>
+    <label class="opt"><input type="checkbox" id="autoMove" checked> Automatski odigraj jedini mogući potez</label>
+    <button id="startBtn" class="big">Igraj!</button>
+    <button id="localBack" class="btn ghost">← Natrag</button>
+  </div>
+
+  <div id="lobby" class="panel center hidden">
+    <h2>Soba</h2>
+    <div class="code" id="roomCode">-----</div>
+    <button id="copyLink" class="btn">🔗 Kopiraj poveznicu</button>
+    <div id="lobbySeats"></div>
+    <label class="opt"><input type="checkbox" id="optFast"> Brže računalo</label>
+    <label class="opt"><input type="checkbox" id="optAuto"> Automatski odigraj jedini mogući potez</label>
+    <p id="lobbyStatus" class="hint"></p>
+    <button id="lobbyStart" class="big">Započni igru</button>
+    <button id="lobbyLeave" class="btn ghost">Izađi iz sobe</button>
+  </div>
+
   <div id="hud" class="hidden">
     <div id="players" class="panel"></div>
     <button id="menuBtn" class="panel small" title="Izbornik">☰</button>
@@ -50,10 +80,13 @@
 
   <div id="win" class="panel center hidden">
     <h2 id="winText"></h2>
+    <p id="winWait" class="hint hidden">Čekamo da domaćin otvori novu igru…</p>
     <button id="againBtn" class="big">Nova igra</button>
+    <button id="winLeave" class="btn ghost">Izađi</button>
   </div>
 
   <noscript>Za igru je potreban JavaScript.</noscript>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="module" src="js/game.js"></script>
 </body>
 </html>

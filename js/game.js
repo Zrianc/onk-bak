@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
   TRACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
   hasOnTrack, hasWon, aiChoose,
@@ -244,20 +245,25 @@ const FACE_UP = {
 // ---------- Animacije ----------
 const tweens = [];
 function tween(dur, fn) {
+  // u pozadinskoj kartici animacije ne rade, pa ih odmah završimo da igra ne zastane
+  if (document.hidden) { fn(1); return Promise.resolve(); }
   return new Promise(res => tweens.push({ t0: performance.now(), dur: dur * 1000, fn, res }));
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) tweens.splice(0).forEach(tw => { tw.fn(1); tw.res(); });
+});
 const sleep = s => new Promise(r => setTimeout(r, s * 1000 / speed()));
 const ease = t => 1 - Math.pow(1 - t, 3);
 const speed = () => (G && G.fast ? 2.2 : 1);
 
-async function rollDieAnim(value) {
+async function rollDieAnim(value, player) {
   sound('roll');
   const target = new THREE.Quaternion().setFromEuler(FACE_UP[value]);
   const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * Math.PI * 2);
   target.premultiply(yaw);
   const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
   const spin = Math.PI * (5 + Math.random() * 3);
-  const from = toWorld(YARD[G.current][0]).multiplyScalar(0.45);
+  const from = toWorld(YARD[player][0]).multiplyScalar(0.45);
   const q = new THREE.Quaternion();
   await tween(1.0 / speed(), t => {
     const e = ease(t);
@@ -289,11 +295,11 @@ function sound(kind) {
     const o = actx.createOscillator(), gn = actx.createGain();
     const cfg = {
       roll: [220, 0.05, 'square', 0.12], land: [140, 0.08, 'triangle', 0.15], step: [520, 0.04, 'sine', 0.06],
-      capture: [180, 0.25, 'sawtooth', 0.12], six: [880, 0.15, 'sine', 0.1], win: [660, 0.6, 'triangle', 0.15],
+      capture: [180, 0.25, 'sawtooth', 0.12], turn: [660, 0.15, 'sine', 0.12], six: [880, 0.15, 'sine', 0.1], win: [660, 0.6, 'triangle', 0.15],
     }[kind];
     o.type = cfg[2]; o.frequency.value = cfg[0];
     if (kind === 'capture') o.frequency.exponentialRampToValueAtTime(60, actx.currentTime + cfg[1]);
-    if (kind === 'win' || kind === 'six') o.frequency.exponentialRampToValueAtTime(cfg[0] * 1.5, actx.currentTime + cfg[1]);
+    if (kind === 'win' || kind === 'six' || kind === 'turn') o.frequency.exponentialRampToValueAtTime(cfg[0] * 1.5, actx.currentTime + cfg[1]);
     gn.gain.value = cfg[3];
     gn.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + cfg[1]);
     o.connect(gn).connect(actx.destination);
@@ -301,23 +307,494 @@ function sound(kind) {
   } catch { /* zvuk nije dostupan */ }
 }
 
-// ---------- Stanje igre ----------
-let G = null;
-const ui = {
-  setup: document.getElementById('setup'),
-  hud: document.getElementById('hud'),
-  players: document.getElementById('players'),
-  msg: document.getElementById('msg'),
-  roll: document.getElementById('rollBtn'),
-  win: document.getElementById('win'),
-  winText: document.getElementById('winText'),
-};
+// ---------- Stanje ----------
+let mode = null;          // 'local' | 'host' | 'client'
+let myId = 'local';
+let net = null;           // mrežna veza (domaćin ili gost)
+let G = null;             // stanje prikaza – isto na svim uređajima
+let E = null;             // stvarno stanje igre – samo lokalno ili kod domaćina
+let lobbySeats = null;    // mjesta u sobi (domaćin)
+let lobbyOpts = { fast: true, autoMove: true };
+let inLobby = false;
+const conns = new Map();  // peerId -> veza (domaćin)
+const lastSeen = new Map(); // peerId -> vrijeme zadnje poruke
+let lastHost = 0;
+const TIMEOUT = 15000;
 
-function buildSetup() {
-  const list = document.getElementById('setupPlayers');
+// provjera veze: domaćin šalje ping, gosti odgovaraju; tko se ne javi 15 s, smatra se otišlim
+setInterval(() => {
+  const now = Date.now();
+  if (mode === 'host') {
+    broadcast({ t: 'ping' });
+    for (const [id, c] of conns) {
+      if (now - (lastSeen.get(id) || now) > TIMEOUT) { try { c.close(); } catch { /* */ } hostLeave(c); }
+    }
+  } else if (mode === 'client' && lastHost && now - lastHost > TIMEOUT) {
+    leaveAll();
+    menuErr('Veza s domaćinom je prekinuta.');
+  }
+}, 2500);
+window.addEventListener('pagehide', () => {
+  if (mode === 'client' && net) net.send({ t: 'bye' });
+  if (mode === 'host') broadcast({ t: 'closed' });
+});
+
+const $ = id => document.getElementById(id);
+const ORDER = [3, 0, 1, 2];
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cleanName = s => String(s || '').trim().replace(/\s+/g, ' ').slice(0, 16);
+
+function show(ids) {
+  ids = [].concat(ids);
+  for (const x of ['menu', 'localSetup', 'lobby', 'hud', 'win']) $(x).classList.toggle('hidden', !ids.includes(x));
+}
+
+const seatName = (seats, p) => (seats[p].kind === 'ai' ? 'Računalo' : seats[p].name || PLAYERS[p].name);
+const pname = p => `<b style="color:${PLAYERS[p].css}">${esc(seatName(G.seats, p))}</b>`;
+const isMine = p => !!G && G.seats[p].kind === 'human' && G.seats[p].owner === myId;
+const setMsg = html => { $('msg').innerHTML = html; };
+
+// ---------- Događaji: domaćin ih šalje, svi ih prikazuju ----------
+function broadcast(msg) { for (const c of conns.values()) if (c.open) c.send(msg); }
+async function emit(ev) {
+  if (mode === 'host') broadcast({ t: 'ev', ev });
+  await play(ev);
+}
+let playQueue = Promise.resolve();
+const enqueue = ev => { playQueue = playQueue.then(() => play(ev)).catch(console.error); };
+
+function resetPawns(visibleAll = true) {
+  pawns.forEach((arr, p) => arr.forEach((pw, i) => {
+    pw.visible = visibleAll || (G && G.state.active[p]);
+    placePawn(p, i, G ? G.state.pawns[p][i] : -1);
+    pw.userData.mat.emissive.setHex(0);
+  }));
+}
+
+function orientCamera() {
+  let p = ORDER.find(isMine);
+  if (mode === 'local' || p === undefined) p = 3;
+  const theta = -((p + 1) % 4) * Math.PI / 2;
+  const off = camera.position.clone().sub(controls.target);
+  const r = Math.hypot(off.x, off.z);
+  camera.position.set(controls.target.x + r * Math.sin(theta), camera.position.y, controls.target.z + r * Math.cos(theta));
+  controls.update();
+}
+
+async function play(ev) {
+  switch (ev.t) {
+    case 'start': {
+      clearMarkers();
+      G = { seats: clone(ev.seats), state: clone(ev.state), current: -1, roll: 0, phase: 'idle', moves: [], fast: ev.fast, over: false };
+      resetPawns(false);
+      show('hud');
+      orientCamera();
+      setMsg('Igra počinje!');
+      renderHud();
+      break;
+    }
+    case 'seats':
+      G.seats = clone(ev.seats);
+      if (ev.note) setMsg(ev.note);
+      renderHud();
+      break;
+    case 'turn': {
+      G.current = ev.current;
+      G.state = clone(ev.state);
+      G.phase = 'roll'; G.roll = 0; G.moves = [];
+      resetPawns(false);
+      const me = isMine(G.current);
+      if (ev.extra) setMsg(`Šestica! ${pname(G.current)} baca ponovno.`);
+      else if (me) setMsg(`${pname(G.current)}, na redu si – baci kocku!`);
+      else setMsg(`${pname(G.current)} baca kocku…`);
+      if (me && mode !== 'local') sound('turn');
+      renderHud();
+      break;
+    }
+    case 'roll':
+      G.phase = 'rolling';
+      renderHud();
+      await rollDieAnim(ev.value, ev.player);
+      G.roll = ev.value;
+      if (ev.value === 6) sound('six');
+      setMsg(`${pname(ev.player)} je bacio <b>${ev.value}</b>.`);
+      renderHud();
+      break;
+    case 'info':
+      if (ev.key === 'retry') setMsg(`Bačeno ${ev.value}. Nema poteza – ${pname(ev.player)} baca ponovno${ev.tries > 0 ? ` (još ${ev.tries}×)` : ''}.`);
+      if (ev.key === 'nomove') setMsg(`Bačeno ${ev.value}. ${pname(ev.player)} nema mogući potez.`);
+      if (ev.phase) G.phase = ev.phase;
+      renderHud();
+      break;
+    case 'choose':
+      G.phase = 'choose';
+      G.moves = ev.moves;
+      if (isMine(ev.player)) {
+        setMsg(`Bačeno <b>${G.roll}</b>. Klikni figuru koju želiš pomaknuti.`);
+        showMarkers(ev.moves, PLAYERS[ev.player].color);
+      } else setMsg(`${pname(ev.player)} bira figuru…`);
+      renderHud();
+      break;
+    case 'move': {
+      G.phase = 'moving';
+      clearMarkers();
+      renderHud();
+      const p = ev.player, m = ev.move, obj = pawns[p][m.pawn];
+      pawns[p].forEach(pw => pw.userData.mat.emissive.setHex(0));
+      if (m.from < 0) await hop(obj, toWorld(cellOf(p, m.pawn, 0)), 1.2, 0.45);
+      else for (let s = m.from + 1; s <= m.to; s++) await hop(obj, toWorld(cellOf(p, m.pawn, s)));
+      if (m.capture) {
+        const { player: cp, pawn: ci } = m.capture;
+        sound('capture');
+        setMsg(`${pname(p)} je izbacio figuru igrača ${pname(cp)}! Ne ljuti se 😄`);
+        await hop(pawns[cp][ci], toWorld(cellOf(cp, ci, -1)), 3, 0.7);
+      }
+      applyMove(G.state, p, m);
+      renderHud();
+      break;
+    }
+    case 'over': {
+      G.over = true;
+      G.phase = 'over';
+      clearMarkers();
+      sound('win');
+      $('winText').innerHTML = `${pname(ev.winner)} je pobijedio! 🎉`;
+      $('againBtn').textContent = mode === 'local' ? 'Nova igra' : 'Natrag u sobu';
+      $('againBtn').classList.toggle('hidden', mode === 'client');
+      $('winWait').classList.toggle('hidden', mode !== 'client');
+      show(['hud', 'win']);
+      renderHud();
+      break;
+    }
+  }
+}
+
+// ---------- Tijek igre (lokalno ili kod domaćina) ----------
+const alive = e => E === e && !e.over;
+
+function engineStart(seats, opts) {
+  const active = seats.map(s => s.kind === 'human' || s.kind === 'ai');
+  E = { seats: clone(seats), state: newState(active), current: 0, roll: 0, tries: 0, phase: 'idle', moves: [], opts, over: false };
+  const first = ORDER.find(p => active[p] && seats[p].kind === 'human') ?? ORDER.find(p => active[p]);
+  E.current = (first + 3) % 4;
+  const e = E;
+  emit({ t: 'start', seats: e.seats, state: e.state, fast: opts.fast }).then(() => { if (alive(e)) engineNext(); });
+}
+
+function engineNext() {
+  do { E.current = (E.current + 1) % 4; } while (!E.state.active[E.current]);
+  engineTurn(false);
+}
+
+async function engineTurn(extra) {
+  const e = E;
+  e.tries = hasOnTrack(e.state, e.current) ? 1 : 3;
+  e.phase = 'roll';
+  await emit({ t: 'turn', current: e.current, extra, state: e.state });
+  if (alive(e) && e.seats[e.current].kind === 'ai') {
+    await sleep(0.7);
+    if (alive(e)) engineRoll();
+  }
+}
+
+async function engineRoll() {
+  const e = E;
+  if (!e || e.phase !== 'roll' || e.over) return;
+  e.phase = 'rolling';
+  const v = 1 + Math.floor(Math.random() * 6);
+  e.roll = v;
+  await emit({ t: 'roll', player: e.current, value: v });
+  if (!alive(e)) return;
+  const ai = () => e.seats[e.current].kind === 'ai';
+  const moves = legalMoves(e.state, e.current, v);
+  if (!moves.length) {
+    e.tries--;
+    if (v === 6 || e.tries > 0) {
+      e.phase = 'roll';
+      await emit({ t: 'info', key: 'retry', player: e.current, value: v, tries: v === 6 ? 0 : e.tries, phase: 'roll' });
+      if (ai()) { await sleep(0.7); if (alive(e)) engineRoll(); }
+    } else {
+      e.phase = 'wait';
+      await emit({ t: 'info', key: 'nomove', player: e.current, value: v, phase: 'wait' });
+      await sleep(1);
+      if (alive(e)) engineNext();
+    }
+    return;
+  }
+  e.moves = moves;
+  if (ai()) {
+    e.phase = 'wait';
+    await sleep(0.5);
+    if (alive(e)) engineMove(aiChoose(e.state, e.current, moves));
+  } else if (moves.length === 1 && e.opts.autoMove) {
+    e.phase = 'wait';
+    await sleep(0.4);
+    if (alive(e)) engineMove(moves[0]);
+  } else {
+    e.phase = 'choose';
+    await emit({ t: 'choose', player: e.current, moves });
+  }
+}
+
+async function engineMove(m) {
+  const e = E;
+  if (!e || !m || e.phase === 'moving' || e.over) return;
+  e.phase = 'moving';
+  await emit({ t: 'move', player: e.current, move: m });
+  if (E !== e) return;
+  applyMove(e.state, e.current, m);
+  if (hasWon(e.state, e.current)) {
+    e.over = true;
+    await emit({ t: 'over', winner: e.current });
+    return;
+  }
+  if (m.capture) await sleep(0.6);
+  if (!alive(e)) return;
+  if (e.roll === 6) engineTurn(true);
+  else engineNext();
+}
+
+function handleAction(from, a) {
+  const e = E;
+  if (!e || e.over) return;
+  const s = e.seats[e.current];
+  if (s.kind !== 'human' || s.owner !== from) return;
+  if (a.t === 'roll' && e.phase === 'roll') engineRoll();
+  else if (a.t === 'move' && e.phase === 'choose') {
+    const m = e.moves.find(x => x.pawn === a.pawn);
+    if (m) engineMove(m);
+  }
+}
+
+// akcija s ovog uređaja
+function act(a) {
+  if (mode === 'client') {
+    net.send({ t: 'act', a });
+    G.phase = 'sent';
+    clearMarkers();
+    renderHud();
+  } else handleAction(myId, a);
+}
+
+// ---------- Soba (domaćin) ----------
+const openSeat = () => ({ kind: 'open', name: '', owner: null });
+
+function pushLobby() {
+  const m = { t: 'lobby', code: net.code, seats: lobbySeats, opts: lobbyOpts };
+  broadcast(m);
+  renderLobby(m);
+}
+
+function hostJoin(conn) {
+  const deny = text => { conn.send({ t: 'deny', text }); setTimeout(() => conn.close(), 600); };
+  if (!inLobby) return deny('Igra je već u tijeku. Pričekaj da završi pa se pridruži.');
+  const p = ORDER.find(i => lobbySeats[i].kind === 'open');
+  if (p === undefined) return deny('Soba je puna.');
+  conns.set(conn.peer, conn);
+  lastSeen.set(conn.peer, Date.now());
+  lobbySeats[p] = { kind: 'human', name: cleanName(conn.metadata?.name) || 'Igrač', owner: conn.peer };
+  conn.send({ t: 'welcome', id: conn.peer });
+  sound('turn');
+  pushLobby();
+}
+
+function hostData(conn, d) {
+  if (!conns.has(conn.peer) || !d) return;
+  lastSeen.set(conn.peer, Date.now());
+  if (d.t === 'bye') { try { conn.close(); } catch { /* */ } hostLeave(conn); return; }
+  if (d.t === 'act') handleAction(conn.peer, d.a);
+  if (d.t === 'sit') sitAt(conn.peer, d.seat);
+}
+
+function sitAt(owner, p) {
+  if (!inLobby || !lobbySeats[p] || lobbySeats[p].kind !== 'open') return;
+  const old = lobbySeats.findIndex(s => s.kind === 'human' && s.owner === owner);
+  if (old < 0) return;
+  lobbySeats[p] = lobbySeats[old];
+  lobbySeats[old] = openSeat();
+  pushLobby();
+}
+
+function hostLeave(conn) {
+  if (!conns.has(conn.peer)) return;
+  conns.delete(conn.peer);
+  lastSeen.delete(conn.peer);
+  const li = lobbySeats.findIndex(s => s.kind === 'human' && s.owner === conn.peer);
+  const name = li >= 0 ? lobbySeats[li].name : 'Igrač';
+  if (li >= 0) lobbySeats[li] = openSeat();
+  if (inLobby) { pushLobby(); return; }
+  if (E && !E.over) {
+    const p = E.seats.findIndex(s => s.kind === 'human' && s.owner === conn.peer);
+    if (p < 0) return;
+    E.seats[p] = { kind: 'ai', name: '', owner: null };
+    emit({ t: 'seats', seats: E.seats, note: `${esc(name)} je napustio igru – umjesto njega igra računalo.` });
+    if (E.current === p) {
+      if (E.phase === 'roll') engineRoll();
+      else if (E.phase === 'choose') engineMove(aiChoose(E.state, p, E.moves));
+    }
+  }
+}
+
+async function createRoom() {
+  const name = cleanName($('name').value);
+  if (!name) return menuErr('Upiši svoje ime.');
+  saveName(name);
+  busy(true, 'Otvaram sobu…');
+  try {
+    net = await hostRoom({ onJoin: hostJoin, onData: hostData, onLeave: hostLeave, onError: t => setLobbyStatus(t) });
+  } catch (err) {
+    busy(false);
+    return menuErr(String(err));
+  }
+  busy(false);
+  mode = 'host';
+  myId = 'host';
+  lobbySeats = [0, 1, 2, 3].map(openSeat);
+  lobbySeats[3] = { kind: 'human', name, owner: 'host' };
+  lobbyOpts = { fast: true, autoMove: true };
+  inLobby = true;
+  history.replaceState(null, '', `?soba=${net.code}`);
+  show('lobby');
+  pushLobby();
+}
+
+function startOnline() {
+  const seats = lobbySeats.map(s => (s.kind === 'open' ? { kind: 'off', name: '', owner: null } : clone(s)));
+  if (seats.filter(s => s.kind !== 'off').length < 2) return;
+  inLobby = false;
+  engineStart(seats, { ...lobbyOpts });
+}
+
+function backToLobby() {
+  E = null; G = null;
+  clearMarkers();
+  resetPawns();
+  inLobby = true;
+  show('lobby');
+  pushLobby();
+}
+
+// ---------- Soba (gost) ----------
+async function joinGame() {
+  const name = cleanName($('name').value);
+  const code = cleanCode($('codeInput').value);
+  if (!name) return menuErr('Upiši svoje ime.');
+  if (code.length < 4) return menuErr('Upiši kod sobe.');
+  saveName(name);
+  busy(true, 'Spajam se u sobu…');
+  try {
+    net = await joinRoom(code, name, {
+      onData: clientData,
+      onClose: () => { if (mode === 'client') { leaveAll(); menuErr('Veza s domaćinom je prekinuta.'); } },
+      onError: t => setMsg(t),
+    });
+  } catch (err) {
+    busy(false);
+    return menuErr(String(err));
+  }
+  busy(false);
+  mode = 'client';
+  myId = net.id;
+  net.code = code;
+  lastHost = Date.now();
+  history.replaceState(null, '', `?soba=${code}`);
+  show('lobby');
+  $('lobbySeats').innerHTML = '';
+  setLobbyStatus('Spojeno, čekam podatke o sobi…');
+}
+
+function clientData(d) {
+  if (!d || mode !== 'client') return;
+  lastHost = Date.now();
+  if (d.t === 'ping') { net.send({ t: 'pong' }); return; }
+  if (d.t === 'closed') { leaveAll(); menuErr('Domaćin je zatvorio sobu.'); return; }
+  if (d.t === 'welcome') myId = d.id;
+  if (d.t === 'deny') { leaveAll(); menuErr(d.text); }
+  if (d.t === 'lobby') {
+    playQueue = Promise.resolve();
+    G = null;
+    clearMarkers();
+    resetPawns();
+    show('lobby');
+    renderLobby(d);
+  }
+  if (d.t === 'ev') enqueue(d.ev);
+}
+
+function sit(p) {
+  if (mode === 'host') sitAt('host', p);
+  else if (mode === 'client') net.send({ t: 'sit', seat: p });
+}
+
+function leaveAll() {
+  if (net) { try { net.close(); } catch { /* već zatvoreno */ } }
+  net = null; mode = null; E = null; G = null; inLobby = false;
+  conns.clear();
+  lastSeen.clear();
+  lastHost = 0;
+  clearMarkers();
+  resetPawns();
+  history.replaceState(null, '', location.pathname);
+  show('menu');
+}
+
+// ---------- Sučelje: izbornik i soba ----------
+function menuErr(t) { $('menuErr').textContent = t || ''; show('menu'); }
+function busy(on, text = '') {
+  for (const id of ['hostBtn', 'joinBtn', 'localBtn']) $(id).disabled = on;
+  $('menuErr').textContent = on ? text : '';
+}
+function saveName(n) { try { localStorage.setItem('ljuti-ime', n); } catch { /* nije bitno */ } }
+function setLobbyStatus(t) { $('lobbyStatus').textContent = t; }
+
+function renderLobby(m) {
+  const host = mode === 'host';
+  $('roomCode').textContent = m.code;
+  const rows = ORDER.map(p => {
+    const s = m.seats[p];
+    let label, ctrl = '';
+    if (s.kind === 'human') {
+      label = `${esc(s.name)}${s.owner === 'host' ? ' 👑' : ''}${s.owner === myId ? ' <i>(ti)</i>' : ''}`;
+    } else if (s.kind === 'ai') label = '🤖 Računalo';
+    else if (s.kind === 'open') label = '<span class="muted">Slobodno mjesto</span>';
+    else label = '<span class="muted">Zatvoreno</span>';
+    if (s.kind === 'open') ctrl += `<button class="mini" data-sit="${p}">Sjedni</button>`;
+    if (host && s.kind !== 'human') {
+      ctrl += `<select data-kind="${p}">
+        <option value="open"${s.kind === 'open' ? ' selected' : ''}>Slobodno</option>
+        <option value="ai"${s.kind === 'ai' ? ' selected' : ''}>Računalo</option>
+        <option value="off"${s.kind === 'off' ? ' selected' : ''}>Zatvoreno</option></select>`;
+    }
+    return `<div class="setup-row ${s.owner === myId ? 'me' : ''}">
+      <span class="dot" style="background:${PLAYERS[p].css}"></span>
+      <span class="pname">${label}</span>${ctrl}</div>`;
+  }).join('');
+  $('lobbySeats').innerHTML = rows;
+  $('lobbySeats').querySelectorAll('[data-sit]').forEach(b => b.addEventListener('click', () => sit(+b.dataset.sit)));
+  $('lobbySeats').querySelectorAll('[data-kind]').forEach(sel => sel.addEventListener('change', () => {
+    lobbySeats[+sel.dataset.kind] = { kind: sel.value, name: '', owner: null };
+    pushLobby();
+  }));
+  const filled = m.seats.filter(s => s.kind === 'human' || s.kind === 'ai').length;
+  const humans = m.seats.filter(s => s.kind === 'human').length;
+  $('optFast').checked = m.opts.fast;
+  $('optAuto').checked = m.opts.autoMove;
+  $('optFast').disabled = $('optAuto').disabled = !host;
+  $('lobbyStart').classList.toggle('hidden', !host);
+  $('lobbyStart').disabled = filled < 2;
+  if (host) {
+    setLobbyStatus(humans < 2
+      ? 'Pošalji prijateljima kod ili poveznicu. Prazna mjesta možeš popuniti računalom.'
+      : `U sobi: ${humans} igrača. Pokreni igru kad ste svi spremni.`);
+  } else setLobbyStatus('Čekamo da domaćin pokrene igru…');
+}
+
+function buildLocalSetup() {
+  const list = $('setupPlayers');
   const defaults = ['ai', 'ai', 'ai', 'human'];
   list.innerHTML = '';
-  [3, 0, 1, 2].forEach(p => {
+  ORDER.forEach(p => {
     const row = document.createElement('div');
     row.className = 'setup-row';
     row.innerHTML = `
@@ -333,138 +810,34 @@ function buildSetup() {
   });
 }
 
-function startGame() {
-  const types = [];
-  document.querySelectorAll('#setupPlayers select').forEach(s => { types[+s.dataset.p] = s.value; });
-  const active = types.map(t => t !== 'off');
-  if (active.filter(Boolean).length < 2) { alert('Odaberi barem dva igrača.'); return; }
-  G = {
-    types, state: newState(active), current: -1, roll: 0, tries: 0, phase: 'idle', moves: [],
-    fast: document.getElementById('fastAi').checked, over: false,
-  };
-  pawns.forEach((arr, p) => arr.forEach((pw, i) => {
-    pw.visible = active[p];
-    placePawn(p, i, -1);
-    pw.userData.mat.emissive.setHex(0);
-  }));
-  ui.setup.classList.add('hidden');
-  ui.win.classList.add('hidden');
-  ui.hud.classList.remove('hidden');
-  const order = [3, 0, 1, 2];
-  G.current = order.find(p => active[p] && types[p] === 'human') ?? order.find(p => active[p]);
-  G.current = (G.current + 3) % 4; // nextPlayer će ga vratiti na prvog
-  nextPlayer();
+function startLocal() {
+  const seats = [];
+  document.querySelectorAll('#setupPlayers select').forEach(s => {
+    const p = +s.dataset.p;
+    seats[p] = s.value === 'human' ? { kind: 'human', name: PLAYERS[p].name, owner: 'local' }
+      : { kind: s.value, name: '', owner: null };
+  });
+  if (seats.filter(s => s.kind !== 'off').length < 2) { alert('Odaberi barem dva igrača.'); return; }
+  mode = 'local';
+  myId = 'local';
+  engineStart(seats, { fast: $('fastAi').checked, autoMove: $('autoMove').checked });
 }
-
-function nextPlayer() {
-  do { G.current = (G.current + 1) % 4; } while (!G.state.active[G.current]);
-  startTurn(false);
-}
-
-const isAI = () => G.types[G.current] === 'ai';
-const pname = p => `<b style="color:${PLAYERS[p].css}">${PLAYERS[p].name}</b>`;
-
-function startTurn(extra) {
-  G.tries = hasOnTrack(G.state, G.current) ? 1 : 3;
-  G.phase = 'roll';
-  renderHud();
-  const who = isAI() ? `${pname(G.current)} (računalo) baca kocku…` : `${pname(G.current)}, baci kocku!`;
-  setMsg(extra ? `Šestica! ${pname(G.current)} baca ponovno.` : who);
-  if (isAI()) sleep(0.7).then(doRoll);
-}
-
-async function doRoll() {
-  if (!G || G.phase !== 'roll' || G.over) return;
-  G.phase = 'rolling';
-  renderHud();
-  const v = 1 + Math.floor(Math.random() * 6);
-  await rollDieAnim(v);
-  G.roll = v;
-  if (v === 6) sound('six');
-  const moves = legalMoves(G.state, G.current, v);
-  if (moves.length === 0) {
-    G.tries--;
-    if (v === 6 || G.tries > 0) {
-      G.phase = 'roll';
-      setMsg(`Bačeno ${v}. Nema poteza – ${pname(G.current)} baca ponovno${G.tries > 0 && v !== 6 ? ` (još ${G.tries}×)` : ''}.`);
-      renderHud();
-      if (isAI()) sleep(0.7).then(doRoll);
-    } else {
-      setMsg(`Bačeno ${v}. ${pname(G.current)} nema mogući potez.`);
-      G.phase = 'wait';
-      renderHud();
-      await sleep(1.0);
-      nextPlayer();
-    }
-    return;
-  }
-  G.moves = moves;
-  if (isAI()) {
-    setMsg(`${pname(G.current)} je bacio ${v}.`);
-    await sleep(0.5);
-    doMove(aiChoose(G.state, G.current, moves));
-  } else if (moves.length === 1 && document.getElementById('autoMove').checked) {
-    setMsg(`Bačeno ${v}. Jedini mogući potez…`);
-    await sleep(0.4);
-    doMove(moves[0]);
-  } else {
-    G.phase = 'choose';
-    setMsg(`Bačeno <b>${v}</b>. Klikni figuru koju želiš pomaknuti.`);
-    showMarkers(moves, PLAYERS[G.current].color);
-    renderHud();
-  }
-}
-
-async function doMove(m) {
-  if (!m || G.phase === 'moving') return;
-  G.phase = 'moving';
-  clearMarkers();
-  renderHud();
-  const p = G.current, obj = pawns[p][m.pawn];
-  pawns[p].forEach(pw => pw.userData.mat.emissive.setHex(0));
-  if (m.from < 0) {
-    await hop(obj, toWorld(cellOf(p, m.pawn, 0)), 1.2, 0.45);
-  } else {
-    for (let s = m.from + 1; s <= m.to; s++) await hop(obj, toWorld(cellOf(p, m.pawn, s)));
-  }
-  if (m.capture) {
-    const { player: cp, pawn: ci } = m.capture;
-    sound('capture');
-    setMsg(`${pname(p)} je izbacio figuru igrača ${pname(cp)}! Ne ljuti se 😄`);
-    await hop(pawns[cp][ci], toWorld(cellOf(cp, ci, -1)), 3, 0.7);
-  }
-  applyMove(G.state, p, m);
-  renderHud();
-  if (hasWon(G.state, p)) return gameOver(p);
-  if (m.capture) await sleep(0.6);
-  if (G.roll === 6) startTurn(true);
-  else nextPlayer();
-}
-
-function gameOver(p) {
-  G.over = true;
-  G.phase = 'over';
-  sound('win');
-  ui.winText.innerHTML = `${pname(p)} je pobijedio! 🎉`;
-  ui.win.classList.remove('hidden');
-  renderHud();
-}
-
-function setMsg(html) { ui.msg.innerHTML = html; }
 
 function renderHud() {
-  ui.players.innerHTML = [3, 0, 1, 2].filter(p => G.state.active[p]).map(p => {
+  if (!G) return;
+  $('players').innerHTML = ORDER.filter(p => G.state.active[p]).map(p => {
     const done = G.state.pawns[p].filter(q => q >= 40).length;
-    const t = G.types[p] === 'ai' ? '🤖' : '🙂';
+    const t = G.seats[p].kind === 'ai' ? '🤖' : '🙂';
     return `<div class="prow ${p === G.current ? 'cur' : ''}">
       <span class="dot" style="background:${PLAYERS[p].css}"></span>
-      <span>${t} ${PLAYERS[p].name}</span>
+      <span>${t} ${esc(seatName(G.seats, p))}${isMine(p) && mode !== 'local' ? ' <i>(ti)</i>' : ''}</span>
       <span class="done">${'●'.repeat(done)}${'○'.repeat(4 - done)}</span></div>`;
-  }).join('');
-  const canRoll = G.phase === 'roll' && !isAI();
-  ui.roll.disabled = !canRoll;
-  ui.roll.style.borderColor = PLAYERS[G.current].css;
-  ui.roll.textContent = G.phase === 'rolling' ? '…' : canRoll ? '🎲 Baci kocku' : G.roll ? `🎲 ${G.roll}` : '🎲';
+  }).join('') + (mode !== 'local' && net ? `<div class="room">Soba: <b>${esc(net.code)}</b></div>` : '');
+  const canRoll = G.phase === 'roll' && isMine(G.current);
+  const btn = $('rollBtn');
+  btn.disabled = !canRoll;
+  if (G.current >= 0) btn.style.borderColor = PLAYERS[G.current].css;
+  btn.textContent = G.phase === 'rolling' ? '…' : canRoll ? '🎲 Baci kocku' : G.roll ? `🎲 ${G.roll}` : '🎲';
 }
 
 // ---------- Unos ----------
@@ -476,19 +849,20 @@ canvas.addEventListener('pointerup', e => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8) return;
   pick(e, true);
 });
-canvas.addEventListener('pointermove', e => { if (G && G.phase === 'choose') pick(e, false); });
+canvas.addEventListener('pointermove', e => { if (G) pick(e, false); });
 
 function pick(e, click) {
-  if (!G) return;
+  if (!G || G.over) return;
   ptr.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
   ray.setFromCamera(ptr, camera);
-  if (G.phase === 'roll' && !isAI()) {
+  const mine = isMine(G.current);
+  if (G.phase === 'roll' && mine) {
     const hit = ray.intersectObject(die).length > 0;
     canvas.style.cursor = hit ? 'pointer' : '';
-    if (click && hit) doRoll();
+    if (click && hit) act({ t: 'roll' });
     return;
   }
-  if (G.phase !== 'choose') { canvas.style.cursor = ''; return; }
+  if (G.phase !== 'choose' || !mine) { canvas.style.cursor = ''; return; }
   let move = null;
   const mHit = ray.intersectObjects(markers)[0];
   if (mHit) move = mHit.object.userData.move;
@@ -498,39 +872,66 @@ function pick(e, click) {
     if (hit) move = G.moves.find(m => m.pawn === hit.object.userData.pawnRef.i);
   }
   canvas.style.cursor = move ? 'pointer' : '';
-  if (click && move) doMove(move);
+  if (click && move) act({ t: 'move', pawn: move.pawn });
 }
 
-ui.roll.addEventListener('click', doRoll);
+$('rollBtn').addEventListener('click', () => { if (G && G.phase === 'roll' && isMine(G.current)) act({ t: 'roll' }); });
 window.addEventListener('keydown', e => {
-  if (!G) return;
-  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); if (G.phase === 'roll' && !isAI()) doRoll(); }
-  if (G.phase === 'choose' && /^Digit[1-4]$/.test(e.code)) {
+  if (!G || e.target.tagName === 'INPUT') return;
+  if ((e.code === 'Space' || e.code === 'Enter') && G.phase === 'roll' && isMine(G.current)) {
+    e.preventDefault();
+    act({ t: 'roll' });
+  }
+  if (G.phase === 'choose' && isMine(G.current) && /^Digit[1-4]$/.test(e.code)) {
     const m = G.moves.find(x => x.pawn === +e.code.slice(5) - 1);
-    if (m) doMove(m);
+    if (m) act({ t: 'move', pawn: m.pawn });
   }
 });
-document.getElementById('startBtn').addEventListener('click', startGame);
-document.getElementById('againBtn').addEventListener('click', () => {
-  ui.win.classList.add('hidden');
-  ui.setup.classList.remove('hidden');
-  ui.hud.classList.add('hidden');
-  G = null;
-  clearMarkers();
-});
-document.getElementById('menuBtn').addEventListener('click', () => {
-  if (G && !G.over && !confirm('Prekinuti igru i vratiti se na izbornik?')) return;
-  G = null;
-  clearMarkers();
-  ui.win.classList.add('hidden');
-  ui.hud.classList.add('hidden');
-  ui.setup.classList.remove('hidden');
-});
-document.getElementById('fastAi').addEventListener('change', e => { if (G) G.fast = e.target.checked; });
 
-buildSetup();
-// figure prikazane i na izborniku, radi ugođaja
-pawns.forEach((arr, p) => arr.forEach((pw, i) => { pw.visible = true; placePawn(p, i, -1); }));
+$('hostBtn').addEventListener('click', createRoom);
+$('joinBtn').addEventListener('click', joinGame);
+$('codeInput').addEventListener('keydown', e => { if (e.key === 'Enter') joinGame(); });
+$('localBtn').addEventListener('click', () => { $('menuErr').textContent = ''; show('localSetup'); });
+$('localBack').addEventListener('click', () => show('menu'));
+$('startBtn').addEventListener('click', startLocal);
+$('lobbyStart').addEventListener('click', startOnline);
+$('lobbyLeave').addEventListener('click', () => {
+  if (mode === 'host' && conns.size && !confirm('Ako izađeš, soba se zatvara za sve. Izaći?')) return;
+  leaveAll();
+});
+$('optFast').addEventListener('change', e => { lobbyOpts.fast = e.target.checked; pushLobby(); });
+$('optAuto').addEventListener('change', e => { lobbyOpts.autoMove = e.target.checked; pushLobby(); });
+$('copyLink').addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}?soba=${$('roomCode').textContent}`;
+  try {
+    if (navigator.share && /Mobi|Android/i.test(navigator.userAgent)) await navigator.share({ title: 'Čovječe ne ljuti se', text: 'Dođi igrati!', url });
+    else { await navigator.clipboard.writeText(url); $('copyLink').textContent = '✓ Kopirano'; setTimeout(() => { $('copyLink').textContent = '🔗 Kopiraj poveznicu'; }, 1800); }
+  } catch { prompt('Kopiraj poveznicu:', url); }
+});
+$('againBtn').addEventListener('click', () => {
+  if (mode === 'host') backToLobby();
+  else { E = null; G = null; clearMarkers(); resetPawns(); mode = null; show('localSetup'); }
+});
+$('winLeave').addEventListener('click', () => {
+  if (mode === 'host' && conns.size && !confirm('Ako izađeš, soba se zatvara za sve. Izaći?')) return;
+  leaveAll();
+});
+$('menuBtn').addEventListener('click', () => {
+  const warn = mode === 'host' && conns.size ? 'Izlaskom se igra prekida za sve igrače. Izaći?' : 'Prekinuti igru i vratiti se na izbornik?';
+  if (G && !G.over && !confirm(warn)) return;
+  leaveAll();
+});
+
+// početno stanje
+buildLocalSetup();
+try { $('name').value = localStorage.getItem('ljuti-ime') || ''; } catch { /* nije bitno */ }
+const roomParam = cleanCode(new URLSearchParams(location.search).get('soba'));
+if (roomParam) {
+  $('codeInput').value = roomParam;
+  $('joinHint').classList.remove('hidden');
+}
+resetPawns();
+show('menu');
 
 // ---------- Petlja ----------
 const clock = new THREE.Clock();
@@ -543,12 +944,12 @@ renderer.setAnimationLoop(() => {
     if (t >= 1) { tweens.splice(k, 1); tw.res(); }
   }
   const el = clock.getElapsedTime();
-  if (G && G.phase === 'choose') {
+  if (G && G.phase === 'choose' && isMine(G.current)) {
     const pulse = 0.25 + 0.25 * Math.sin(el * 6);
     for (const m of G.moves) pawns[G.current][m.pawn].userData.mat.emissive.setHex(PLAYERS[G.current].color).multiplyScalar(pulse);
     markers.forEach(mk => { mk.material.opacity = 0.5 + 0.4 * Math.sin(el * 6); mk.rotation.z = el; });
   }
-  if (G && G.phase === 'roll' && !isAI()) die.position.y = DIE_REST_Y + 0.08 + Math.sin(el * 4) * 0.08;
+  if (G && G.phase === 'roll' && isMine(G.current)) die.position.y = DIE_REST_Y + 0.08 + Math.sin(el * 4) * 0.08;
   if (!G) controls.autoRotate = true, controls.autoRotateSpeed = 0.6;
   else controls.autoRotate = false;
   controls.update();

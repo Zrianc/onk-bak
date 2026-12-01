@@ -69,3 +69,27 @@ button { font: inherit; cursor: pointer; }
 #rollBtn { background: #f5efe3; }
 
 #win { z-index: 20; }
+
+.field { display: block; text-align: left; font-size: 13px; opacity: 0.95; margin: 6px 0 10px; }
+input:not([type]), .field input {
+  width: 100%; margin-top: 4px; padding: 10px 12px; font-size: 16px;
+  background: #2a3042; color: #f5efe3; border: 1px solid #444c63; border-radius: 10px; outline: none;
+}
+input:focus { border-color: #f2c418; }
+.join { display: flex; gap: 8px; }
+.join input { flex: 1; min-width: 0; margin: 0; text-transform: uppercase; letter-spacing: 3px; text-align: center; font-weight: 700; }
+.btn {
+  padding: 10px 16px; font-size: 15px; font-weight: 600; border-radius: 10px;
+  background: #3a4260; color: #f5efe3; border: 1px solid #535c7e;
+}
+.btn.ghost { background: transparent; margin-top: 10px; }
+.btn:disabled, .big:disabled { opacity: .45; cursor: default; }
+.mini { padding: 4px 10px; font-size: 13px; border-radius: 8px; background: #f2c418; color: #1b1f2a; border: 0; font-weight: 700; }
+.err { color: #ff8a80; min-height: 18px; margin: 8px 0 0; font-size: 14px; }
+.divider { display: flex; align-items: center; gap: 10px; margin: 12px 0 4px; opacity: .55; font-size: 13px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: currentColor; }
+.code { font-size: 38px; font-weight: 800; letter-spacing: 8px; color: #f2c418; margin: 2px 0 10px; font-family: ui-monospace, monospace; user-select: text; }
+.setup-row.me { outline: 2px solid rgba(242, 196, 24, .6); }
+.muted { opacity: .55; font-weight: 400; }
+.room { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.1); font-size: 12px; opacity: .75; text-align: center; }
+#win .btn.ghost { display: block; margin: 10px auto 0; }
