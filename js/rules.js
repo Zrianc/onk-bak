@@ -1,9 +1,10 @@
 // Pravila igre "Čovječe ne ljuti se" – čista logika, bez grafike.
 // Koordinate polja su [stupac, red].
 
-// Staza je križ na mreži 12x12 s krakovima širine 4, a kutovi ploče (4x4)
+// Staza je križ na mreži 12x12 s krakovima širine 6, a kutovi ploče (3x3)
 // ostaju slobodni za kućice. Staza ima 44 polja: 4 izlazna polja,
 // a između svaka dva izlazna točno 10 polja na koja figure mogu stati.
+// U svakom kraku je cilj, s pregradom s obje strane prema stazi.
 export const GRID = 12;
 export const TRACK = (() => {
   const t = [];
@@ -11,32 +12,30 @@ export const TRACK = (() => {
     const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
     for (let x = x0, y = y0; ; x += dx, y += dy) { t.push([x, y]); if (x === x1 && y === y1) break; }
   };
-  seg(0, 4, 4, 4);   seg(4, 3, 4, 0);   seg(5, 0, 7, 0);   seg(7, 1, 7, 4);
-  seg(8, 4, 11, 4);  seg(11, 5, 11, 7); seg(10, 7, 7, 7);  seg(7, 8, 7, 11);
-  seg(6, 11, 4, 11); seg(4, 10, 4, 7);  seg(3, 7, 0, 7);   seg(0, 6, 0, 5);
+  seg(0, 3, 3, 3);   seg(3, 2, 3, 0);   seg(4, 0, 8, 0);   seg(8, 1, 8, 3);
+  seg(9, 3, 11, 3);  seg(11, 4, 11, 8); seg(10, 8, 8, 8);  seg(8, 9, 8, 11);
+  seg(7, 11, 3, 11); seg(3, 10, 3, 8);  seg(2, 8, 0, 8);   seg(0, 7, 0, 4);
   return t;
 })();
+
+// okret za 90° u smjeru kazaljke oko središta ploče
+export const rot = ([x, y], k = 1) => {
+  for (let j = 0; j < k; j++) [x, y] = [GRID - 1 - y, x];
+  return [x, y];
+};
+const forAll = cells => [0, 1, 2, 3].map(k => cells.map(c => rot(c, k)));
 
 // Izlazna polja: prvo polje staze ispred kućice u kutu ploče.
 export const START = [0, 11, 22, 33];
 
 // Ulaz u cilj je s 9. polja od 10 prije vlastitog izlaznog polja
 // (10. polje ispred izlaza vlastite figure ne prolaze).
+// Zadnje polje cilja je gore na postolju u sredini.
 export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
-export const HOME = [
-  [[1,6],[2,6],[3,6],[4,6]],
-  [[5,1],[5,2],[5,3],[5,4]],
-  [[10,5],[9,5],[8,5],[7,5]],
-  [[6,10],[6,9],[6,8],[6,7]],
-];
+export const HOME = forAll([[1, 5], [2, 5], [3, 5], [4, 5]]);
 
-// Kućice su u kutovima ploče.
-export const YARD = [
-  [[1,1],[2,1],[1,2],[2,2]],
-  [[9,1],[10,1],[9,2],[10,2]],
-  [[9,9],[10,9],[9,10],[10,10]],
-  [[1,9],[2,9],[1,10],[2,10]],
-];
+// Kućice su u samim kutovima ploče.
+export const YARD = forAll([[0.5, 0.5], [1.5, 0.5], [0.5, 1.5], [1.5, 1.5]]);
 
 export const PLAYERS = [
   { name: 'Zeleni', color: 0x2e9e4a, css: '#2e9e4a' },

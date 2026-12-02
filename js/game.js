@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
-  GRID, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
+  GRID, rot, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
   hasOnTrack, hasWon, aiChoose,
 } from './rules.js';
 
@@ -177,16 +177,15 @@ YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Colo
 // plave pregrade između staza: L-oblici i kraći blokovi, kao na pravoj ploči
 // (zadaju se za gornji lijevi dio ploče i zrcale na ostala tri)
 const WALL_PARTS = [
-  [3, 1, 3, 3], [1, 3, 2, 3],   // L-pregrada uz kućicu
-  [6, 1, 6, 2],                 // u kraku uz cilj
+  [1, 4, 4, 4],                 // pregrada između cilja i staze s jedne strane
+  [1, 6, 3, 7],                 // i s druge strane
 ];
-const rot = ([x, y]) => [GRID - 1 - y, x]; // okret za 90° u smjeru kazaljke
 let seed = 7;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 for (let k = 0; k < 4; k++) {
   for (const part of WALL_PARTS) {
     let a = [part[0], part[1]], b = [part[2], part[3]];
-    for (let j = 0; j < k; j++) { a = rot(a); b = rot(b); }
+    a = rot(a, k); b = rot(b, k);
     const w = Math.abs(b[0] - a[0]) + 0.86, d = Math.abs(b[1] - a[1]) + 0.86;
     const h = 0.68 + rnd() * 0.14;
     const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, 0.22), paintMat);
