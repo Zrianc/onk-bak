@@ -176,24 +176,28 @@ YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Colo
 
 // plave pregrade između staza: L-oblici i kraći blokovi, kao na pravoj ploči
 // (zadaju se za gornji lijevi dio ploče i zrcale na ostala tri)
+// svi zidovi iste debljine (jedno polje) i visine, kao na pravoj ploči
 const WALL_PARTS = [
-  [1, 4, 4, 4],                 // pregrada između cilja i staze s jedne strane
-  [1, 6, 3, 7],                 // i s druge strane
+  [[1, 4], [4, 4]],               // letvica između cilja i staze
+  [[1, 6], [3, 6]],               // letvica s druge strane cilja
 ];
 let seed = 7;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const WALL_H = 0.72, WALL_W = 0.8;
+function wallBar(a, b) {
+  const w = Math.abs(b[0] - a[0]) + WALL_W, d = Math.abs(b[1] - a[1]) + WALL_W;
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, WALL_H, d, 5, 0.2), paintMat);
+  const c = toWorld([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  m.position.set(c.x + (rnd() - 0.5) * 0.04, BOARD_TOP + WALL_H / 2, c.z + (rnd() - 0.5) * 0.04);
+  m.rotation.y = (rnd() - 0.5) * 0.03; // ručno rađeno, nije savršeno ravno
+  m.castShadow = m.receiveShadow = true;
+  scene.add(m);
+}
 for (let k = 0; k < 4; k++) {
   for (const part of WALL_PARTS) {
-    let a = [part[0], part[1]], b = [part[2], part[3]];
-    a = rot(a, k); b = rot(b, k);
-    const w = Math.abs(b[0] - a[0]) + 0.86, d = Math.abs(b[1] - a[1]) + 0.86;
-    const h = 0.68 + rnd() * 0.14;
-    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, 0.22), paintMat);
-    const c = toWorld([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-    m.position.set(c.x + (rnd() - 0.5) * 0.05, BOARD_TOP + h / 2, c.z + (rnd() - 0.5) * 0.05);
-    m.rotation.y = (rnd() - 0.5) * 0.05; // ručno rađeno, nije savršeno ravno
-    m.castShadow = m.receiveShadow = true;
-    scene.add(m);
+    const pts = part.map(c => rot(c, k));
+    // zid ide od točke do točke (L-zid ima tri točke)
+    for (let j = 0; j + 1 < pts.length; j++) wallBar(pts[j], pts[j + 1]);
   }
 }
 
