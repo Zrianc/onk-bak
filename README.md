@@ -24,7 +24,8 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 - radi na računalu i mobitelu (povuci za okretanje, dva prsta za zumiranje)
 
 ## Izgled
-- crna gumirana ploča s plavim okvirom i plavim pregradama (L-oblici i blokovi)
+- sivi rebrasti lim s plavim okvirom i LED trakom; šuplji plavi zidovi iste debljine (letvice i L-oblici)
+- polja su metalne podloške
 - polja cilja su crni prstenovi koji vode do plavog postolja u sredini
 - prvo (najdublje) polje cilja svake boje je gore na postolju, uz žutu kuglu koja gleda prema igraču na redu
 - ispred svakog igrača bacalište s plutom u koje se baca kocka

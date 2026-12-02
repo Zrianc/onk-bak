@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
   GRID, rot, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
@@ -19,6 +20,8 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.22;
 scene.background = new THREE.Color(0x101219);
 scene.fog = new THREE.Fog(0x101219, 30, 65);
 
@@ -34,8 +37,8 @@ controls.minDistance = 8;
 controls.maxDistance = 40;
 controls.enablePan = false;
 
-scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x30343f, 1.0));
-const sun = new THREE.DirectionalLight(0xfff6e8, 1.5);
+scene.add(new THREE.HemisphereLight(0xe8ecff, 0x20242f, 0.45));
+const sun = new THREE.DirectionalLight(0xfff6e8, 1.15);
 sun.position.set(6, 18, 9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -82,20 +85,21 @@ function canvasTex(size, draw, repeat = 1) {
   return t;
 }
 
-// crna gumirana podloga s reljefom
+// sivi rebrasti lim (dijamantni uzorak), kao na pravoj ploči
 const rubberTex = canvasTex(256, (g, S) => {
-  g.fillStyle = '#121214'; g.fillRect(0, 0, S, S);
-  for (let y = 0; y < S; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < S; x += 8) {
-    g.fillStyle = 'rgba(255,255,255,0.07)';
-    g.beginPath(); g.arc(x + 1, y + 1, 2.2, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(0,0,0,0.5)';
-    g.beginPath(); g.arc(x + 2, y + 2, 1.6, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#4a4f58'; g.fillRect(0, 0, S, S);
+  const step = 16;
+  for (let y = 0; y < S + step; y += step) for (let x = (y / step) % 2 ? step / 2 : 0; x < S + step; x += step) {
+    g.save(); g.translate(x, y); g.rotate(Math.PI / 4);
+    g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(-4, -1.5, 8, 3);
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-4, 1.5, 8, 1.2);
+    g.restore();
   }
-  for (let i = 0; i < 500; i++) {
-    g.fillStyle = `rgba(200,200,210,${Math.random() * 0.18})`;
+  for (let i = 0; i < 600; i++) {
+    g.fillStyle = `rgba(255,255,255,${Math.random() * 0.12})`;
     g.fillRect(Math.random() * S, Math.random() * S, 1, 1);
   }
-}, 8);
+}, 7);
 const rubberBump = rubberTex.clone();
 rubberBump.colorSpace = THREE.NoColorSpace;
 
@@ -113,7 +117,7 @@ const paintTex = canvasTex(256, (g, S) => {
 paintTex.wrapS = paintTex.wrapT = THREE.RepeatWrapping;
 
 const blackMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.9 });
-const boardTopMat = new THREE.MeshStandardMaterial({ map: rubberTex, bumpMap: rubberBump, bumpScale: 0.6, roughness: 0.95 });
+const boardTopMat = new THREE.MeshStandardMaterial({ map: rubberTex, bumpMap: rubberBump, bumpScale: 0.8, roughness: 0.55, metalness: 0.55 });
 const board = new THREE.Mesh(
   new THREE.BoxGeometry(BOARD, BOARD_TOP, BOARD),
   [blackMat, blackMat, boardTopMat, blackMat, blackMat, blackMat],
@@ -137,16 +141,16 @@ for (const [x, z, w, d] of [[0, -H, BOARD + 0.8, 0.4], [0, H, BOARD + 0.8, 0.4],
 // stol
 const table = new THREE.Mesh(
   new THREE.CylinderGeometry(26, 26, 0.4, 72),
-  new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.8 }),
+  new THREE.MeshStandardMaterial({ color: 0x6b6559, roughness: 0.8 }),
 );
 table.position.y = -0.2;
 table.receiveShadow = true;
 scene.add(table);
 
 // polja: bijeli disk s crnim prstenom
-const cellGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.06, 40);
-const ringGeo = new THREE.TorusGeometry(0.37, 0.07, 10, 40);
-const ringMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.5 });
+const cellGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.06, 40);
+const ringGeo = new THREE.TorusGeometry(0.33, 0.1, 12, 40);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd3, roughness: 0.28, metalness: 0.9 });
 const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.4 });
 function addCell(cell, discMat, rMat = ringMat) {
   const p = toWorld(cell);
@@ -174,39 +178,88 @@ HOME.forEach((cells, p) => cells.forEach(c => {
 }));
 YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Color(PLAYERS[p].color).multiplyScalar(0.35)))));
 
-// plave pregrade između staza: L-oblici i kraći blokovi, kao na pravoj ploči
-// (zadaju se za gornji lijevi dio ploče i zrcale na ostala tri)
-// svi zidovi iste debljine (jedno polje) i visine, kao na pravoj ploči
+// Plavi zidovi: šuplje trake plavog lima s uzorkom, otvorene odozgo,
+// sve iste debljine i visine (letvice i L-oblici), kao na pravoj ploči.
+// Zadaju se za gornji lijevi dio ploče i okreću na ostala tri.
 const WALL_PARTS = [
-  [[1, 4], [4, 4]],               // letvica između cilja i staze
+  [[1, 4], [4, 4], [4, 2]],       // L-zid između cilja i staze
   [[1, 6], [3, 6]],               // letvica s druge strane cilja
 ];
-let seed = 7;
-const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-const WALL_H = 0.72, WALL_W = 0.8;
-function wallBar(a, b) {
-  const w = Math.abs(b[0] - a[0]) + WALL_W, d = Math.abs(b[1] - a[1]) + WALL_W;
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, WALL_H, d, 5, 0.2), paintMat);
-  const c = toWorld([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-  m.position.set(c.x + (rnd() - 0.5) * 0.04, BOARD_TOP + WALL_H / 2, c.z + (rnd() - 0.5) * 0.04);
-  m.rotation.y = (rnd() - 0.5) * 0.03; // ručno rađeno, nije savršeno ravno
+const WALL_H = 0.95, WALL_W = 0.8, WALL_T = 0.06, WALL_R = 0.28;
+const wallTex = canvasTex(128, (g, S) => {
+  g.fillStyle = '#1c3fd6'; g.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < S + 16; x += 16) {
+    const gr = g.createRadialGradient(x - 2, y - 2, 1, x, y, 9);
+    gr.addColorStop(0, 'rgba(160,190,255,0.45)');
+    gr.addColorStop(0.6, 'rgba(30,60,200,0)');
+    gr.addColorStop(1, 'rgba(0,0,40,0.35)');
+    g.fillStyle = gr; g.fillRect(x - 9, y - 9, 18, 18);
+  }
+});
+wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+wallTex.repeat.set(2.5, 2.5);
+const wallBump = wallTex.clone(); wallBump.colorSpace = THREE.NoColorSpace;
+const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, bumpMap: wallBump, bumpScale: 1.2, roughness: 0.35, metalness: 0.35, side: THREE.DoubleSide });
+
+// put sa zaobljenim kutovima kroz zadane točke
+function roundedPath(path, pts, r) {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
+    const da = new THREE.Vector2().subVectors(a, p), db = new THREE.Vector2().subVectors(b, p);
+    const ra = Math.min(r, da.length() / 2), rb = Math.min(r, db.length() / 2);
+    const p1 = p.clone().add(da.normalize().multiplyScalar(ra));
+    const p2 = p.clone().add(db.normalize().multiplyScalar(rb));
+    if (i === 0) path.moveTo(p1.x, p1.y); else path.lineTo(p1.x, p1.y);
+    path.quadraticCurveTo(p.x, p.y, p2.x, p2.y);
+  }
+  path.closePath();
+  return path;
+}
+// obris letvice ili L-a u lokalnim koordinatama (kut u ishodištu, krakovi po +u i +v)
+function wallOutline(L1, L2, h) {
+  if (L2 === null) return [[-h, -h], [L1 + h, -h], [L1 + h, h], [-h, h]];
+  return [[-h, -h], [L1 + h, -h], [L1 + h, h], [h, h], [h, L2 + h], [-h, L2 + h]];
+}
+function addWall(pts) {
+  // pts: 2 točke (letvica) ili 3 točke (L, kut u srednjoj)
+  const corner = pts.length === 3 ? pts[1] : pts[0];
+  const endA = pts.length === 3 ? pts[0] : pts[1];
+  const endB = pts.length === 3 ? pts[2] : null;
+  const dir = (t, f) => [Math.sign(t[0] - f[0]), Math.sign(t[1] - f[1])];
+  const d1 = dir(endA, corner);
+  const d2 = endB ? dir(endB, corner) : [-d1[1], d1[0]];
+  const L1 = Math.abs(endA[0] - corner[0]) + Math.abs(endA[1] - corner[1]);
+  const L2 = endB ? Math.abs(endB[0] - corner[0]) + Math.abs(endB[1] - corner[1]) : null;
+  const toShape = ([u, v]) => {
+    const gx = corner[0] + u * d1[0] + v * d2[0], gy = corner[1] + u * d1[1] + v * d2[1];
+    return new THREE.Vector2(gx - MID, -(gy - MID));
+  };
+  const outer = wallOutline(L1, L2, WALL_W / 2).map(toShape);
+  const inner = wallOutline(L1, L2, WALL_W / 2 - WALL_T).map(toShape);
+  const shape = roundedPath(new THREE.Shape(), outer, WALL_R);
+  shape.holes.push(roundedPath(new THREE.Path(), inner, WALL_R - WALL_T));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: WALL_H, bevelEnabled: false, curveSegments: 6 });
+  const m = new THREE.Mesh(geo, wallMat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = BOARD_TOP;
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
 }
-for (let k = 0; k < 4; k++) {
-  for (const part of WALL_PARTS) {
-    const pts = part.map(c => rot(c, k));
-    // zid ide od točke do točke (L-zid ima tri točke)
-    for (let j = 0; j + 1 < pts.length; j++) wallBar(pts[j], pts[j + 1]);
-  }
-}
+for (let k = 0; k < 4; k++) for (const part of WALL_PARTS) addWall(part.map(c => rot(c, k)));
 
 // ---------- Postolje u sredini sa žutom kuglom ----------
 const pedestal = new THREE.Group();
-const pedBaseMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.5, emissive: 0x2a6bff, emissiveIntensity: 0 });
-const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, PED_Y - BOARD_TOP, 32), pedBaseMat);
-pedBase.position.y = (BOARD_TOP + PED_Y) / 2;
-const pedTopMat = paintMat.clone();
+// podnožje postolja: traka koja svijetli plavo kad prva figura uđe u cilj
+const pedBaseMat = new THREE.MeshStandardMaterial({ color: 0x0a1440, roughness: 0.3, emissive: 0x3d7dff, emissiveIntensity: 0, transparent: true, opacity: 0.9 });
+const PED_BAND = PED_Y - BOARD_TOP;
+for (const [w, d] of [[3.6, 1.6], [1.6, 3.6]]) {
+  const band = new THREE.Mesh(new RoundedBoxGeometry(w, PED_BAND, d, 3, 0.06), pedBaseMat);
+  band.position.y = BOARD_TOP + PED_BAND / 2;
+  pedestal.add(band);
+}
+const pedTopMat = wallMat.clone();
+pedTopMat.side = THREE.FrontSide;
 pedTopMat.emissive = new THREE.Color(0x2a6bff);
 pedTopMat.emissiveIntensity = 0;
 // postolje u obliku križa – doseže kraj sva četiri cilja
@@ -216,7 +269,6 @@ for (const [w, d] of [[3.85, 1.85], [1.85, 3.85]]) {
   top.castShadow = top.receiveShadow = true;
   pedestal.add(top);
 }
-pedestal.add(pedBase);
 scene.add(pedestal);
 
 const ball = new THREE.Group();
@@ -255,11 +307,6 @@ const glowMat = (tex, color) => new THREE.MeshBasicMaterial({
 
 // plavo svjetlo ispod postolja – kad prva figura uđe u cilj
 const blueGlow = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), glowMat(glowTexture(true), 0x2a6bff));
-const blueRingMat = new THREE.MeshBasicMaterial({ color: 0x4d86ff, transparent: true, opacity: 0 });
-const blueRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 10, 64), blueRingMat);
-blueRing.rotation.x = Math.PI / 2;
-blueRing.position.y = BOARD_TOP + 0.1;
-scene.add(blueRing);
 blueGlow.rotation.x = -Math.PI / 2;
 blueGlow.position.y = BOARD_TOP + 0.09;
 scene.add(blueGlow);
@@ -269,20 +316,27 @@ scene.add(blueLight);
 
 // bijelo svjetlo uz rub ploče prema unutra – kad prva figura izađe na stazu
 const whiteGlows = [];
+const ledGeo = new THREE.SphereGeometry(0.05, 8, 6);
+const ledMat = new THREE.MeshBasicMaterial({ color: 0x555555 });
 const edgeTex = glowTexture(false);
 const IN = BOARD / 2;
 for (let k = 0; k < 4; k++) {
   const g = new THREE.Group();
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(BOARD - 0.1, 0.06, 0.08),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
-  strip.position.set(0, BOARD_TOP + 0.08, -IN + 0.05);
+  // LED traka s točkicama na unutarnjoj strani okvira
+  const n = 46;
+  const leds = new THREE.InstancedMesh(ledGeo, ledMat, n);
+  const mtx = new THREE.Matrix4();
+  for (let j = 0; j < n; j++) {
+    mtx.makeTranslation(-IN + 0.15 + (j + 0.5) * (BOARD - 0.3) / n, FRAME_H - 0.12, -IN + 0.02);
+    leds.setMatrixAt(j, mtx);
+  }
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(BOARD - 0.1, 1.6), glowMat(edgeTex, 0xffffff));
   plane.rotation.x = -Math.PI / 2;
   plane.position.set(0, BOARD_TOP + 0.085, -IN + 0.8);
-  g.add(strip, plane);
+  g.add(leds, plane);
   g.rotation.y = k * Math.PI / 2;
   scene.add(g);
-  whiteGlows.push(strip.material, plane.material);
+  whiteGlows.push(plane.material);
 }
 const whiteLights = [0, 1, 2, 3].map(k => {
   const l = new THREE.PointLight(0xffffff, 0, 9, 1.4);
@@ -1133,13 +1187,13 @@ renderer.setAnimationLoop(() => {
   glow.white += (tw - glow.white) * 0.03;
   glow.blue += (tb - glow.blue) * 0.03;
   const flick = 0.9 + 0.1 * Math.sin(el * 3);
-  whiteGlows.forEach((m, k) => { m.opacity = glow.white * (k % 2 ? 0.75 : 1) * flick; });
+  whiteGlows.forEach(m => { m.opacity = glow.white * 0.75 * flick; });
+  ledMat.color.setScalar(0.3 + 0.7 * glow.white);
   whiteLights.forEach(l => { l.intensity = glow.white * 7; });
   blueGlow.material.opacity = glow.blue * (0.8 + 0.2 * Math.sin(el * 2.5));
   const bp = 0.8 + 0.2 * Math.sin(el * 2.5);
   blueLight.intensity = glow.blue * 30 * bp;
-  pedBaseMat.emissiveIntensity = glow.blue * 2.5 * bp;
-  blueRingMat.opacity = glow.blue * bp;
+  pedBaseMat.emissiveIntensity = 0.15 + glow.blue * 3 * bp;
   pedTopMat.emissiveIntensity = glow.blue * 0.35 * bp;
   // kugla gleda prema igraču na redu i lagano lebdi
   const want = G && G.current >= 0 ? sideAngle(G.current) : el * 0.4;
