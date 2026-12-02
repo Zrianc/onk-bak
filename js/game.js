@@ -63,7 +63,12 @@ resize();
 // ---------- Ploča ----------
 const BOARD_TOP = 0.5;
 const CELL_TOP = BOARD_TOP + 0.06;
-const toWorld = ([c, r]) => new THREE.Vector3(c - MID, CELL_TOP, r - MID);
+// postolje u sredini: na njemu je prvo (najdublje) polje cilja svake boje
+const PED_Y = BOARD_TOP + 0.42;        // donji rub postolja (ispod svijetli plavo)
+const PED_H = 0.45;
+const PED_SURFACE = PED_Y + PED_H + 0.06;
+const PED_CELLS = new Set(HOME.map(h => String(h[h.length - 1])));
+const toWorld = ([c, r]) => new THREE.Vector3(c - MID, PED_CELLS.has(String([c, r])) ? PED_SURFACE : CELL_TOP, r - MID);
 const BLUE = 0x1f3fe0;
 
 function canvasTex(size, draw, repeat = 1) {
@@ -146,11 +151,11 @@ const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.
 function addCell(cell, discMat, rMat = ringMat) {
   const p = toWorld(cell);
   const d = new THREE.Mesh(cellGeo, discMat);
-  d.position.set(p.x, BOARD_TOP + 0.03, p.z);
+  d.position.set(p.x, p.y - 0.03, p.z);
   d.receiveShadow = true;
   const r = new THREE.Mesh(ringGeo, rMat);
   r.rotation.x = Math.PI / 2;
-  r.position.set(p.x, BOARD_TOP + 0.05, p.z);
+  r.position.set(p.x, p.y - 0.01, p.z);
   r.receiveShadow = true;
   scene.add(d, r);
 }
@@ -159,14 +164,21 @@ TRACK.forEach((c, i) => {
   const owner = START.indexOf(i);
   addCell(c, owner >= 0 ? colorMat(PLAYERS[owner].color) : whiteMat);
 });
-HOME.forEach((cells, p) => cells.forEach(c => addCell(c, whiteMat, colorMat(PLAYERS[p].color))));
+const homeDisc = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.8 });
+const dotGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.02, 20);
+HOME.forEach((cells, p) => cells.forEach(c => {
+  addCell(c, homeDisc);
+  const dot = new THREE.Mesh(dotGeo, colorMat(PLAYERS[p].color));
+  dot.position.copy(toWorld(c)).y -= 0.005;
+  scene.add(dot);
+}));
 YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Color(PLAYERS[p].color).multiplyScalar(0.35)))));
 
 // plave pregrade između staza: L-oblici i kraći blokovi, kao na pravoj ploči
 // (zadaju se za gornji lijevi dio ploče i zrcale na ostala tri)
 const WALL_PARTS = [
   [3, 1, 3, 3], [1, 3, 2, 3],   // L-pregrada uz kućicu
-  [6, 1, 6, 2], [6, 4, 6, 4],   // u kraku uz cilj
+  [6, 1, 6, 2],                 // u kraku uz cilj
 ];
 const rot = ([x, y]) => [GRID - 1 - y, x]; // okret za 90° u smjeru kazaljke
 let seed = 7;
@@ -187,7 +199,6 @@ for (let k = 0; k < 4; k++) {
 }
 
 // ---------- Postolje u sredini sa žutom kuglom ----------
-const PED_Y = BOARD_TOP + 0.42;   // postolje lebdi iznad ploče da se ispod vidi svjetlo
 const pedestal = new THREE.Group();
 const pedBaseMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.5, emissive: 0x2a6bff, emissiveIntensity: 0 });
 const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, PED_Y - BOARD_TOP, 32), pedBaseMat);
@@ -195,17 +206,14 @@ pedBase.position.y = (BOARD_TOP + PED_Y) / 2;
 const pedTopMat = paintMat.clone();
 pedTopMat.emissive = new THREE.Color(0x2a6bff);
 pedTopMat.emissiveIntensity = 0;
-const pedTop = new THREE.Mesh(new RoundedBoxGeometry(1.85, 0.45, 1.85, 4, 0.14), pedTopMat);
-pedTop.position.y = PED_Y + 0.225;
-pedTop.castShadow = pedTop.receiveShadow = true;
-pedestal.add(pedBase, pedTop);
-// četiri crna prstena na postolju, kao na pravoj ploči
-for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
-  const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 8, 24), ringMat);
-  r.rotation.x = Math.PI / 2;
-  r.position.set(x, PED_Y + 0.46, z);
-  pedestal.add(r);
+// postolje u obliku križa – doseže kraj sva četiri cilja
+for (const [w, d] of [[3.85, 1.85], [1.85, 3.85]]) {
+  const top = new THREE.Mesh(new RoundedBoxGeometry(w, PED_H, d, 4, 0.14), pedTopMat);
+  top.position.y = PED_Y + PED_H / 2;
+  top.castShadow = top.receiveShadow = true;
+  pedestal.add(top);
 }
+pedestal.add(pedBase);
 scene.add(pedestal);
 
 const ball = new THREE.Group();
@@ -222,7 +230,7 @@ for (const s of [-1, 1]) {
   pu.position.set(s * 0.17, 0.15, 0.53);
   ball.add(e, pu);
 }
-const BALL_Y = PED_Y + 0.45 + 0.5;
+const BALL_Y = PED_Y + PED_H + 0.5;
 ball.position.set(0, BALL_Y, 0);
 scene.add(ball);
 
@@ -315,7 +323,8 @@ function showMarkers(moves, color) {
   for (const m of moves) {
     const mk = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
     mk.rotation.x = Math.PI / 2;
-    mk.position.copy(toWorld(cellOf(G.current, m.pawn, m.to))).setY(CELL_TOP + 0.06);
+    mk.position.copy(toWorld(cellOf(G.current, m.pawn, m.to)));
+    mk.position.y += 0.06;
     mk.userData.move = m;
     scene.add(mk);
     markers.push(mk);

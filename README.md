@@ -25,7 +25,8 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 
 ## Izgled
 - crna gumirana ploča s plavim okvirom i plavim pregradama (L-oblici i blokovi)
-- u sredini plavo postolje sa žutom kuglom koja gleda prema igraču na redu
+- polja cilja su crni prstenovi koji vode do plavog postolja u sredini
+- prvo (najdublje) polje cilja svake boje je gore na postolju, uz žutu kuglu koja gleda prema igraču na redu
 - ispred svakog igrača bacalište s plutom u koje se baca kocka
 - **bijelo svjetlo** uz rub ploče upali se kad prva figura izađe na stazu
 - **plavo svjetlo** ispod postolja upali se kad prva figura uđe u cilj
