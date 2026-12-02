@@ -23,7 +23,7 @@ function peerOptions() {
 }
 
 const errText = e => ({
-  'peer-unavailable': 'Soba s tim kodom ne postoji (ili je domaćin izašao).',
+  'peer-unavailable': 'Arena s tim kodom ne postoji (ili je domaćin izašao).',
   'unavailable-id': 'Kod sobe je zauzet.',
   network: 'Nema veze s poslužiteljem za spajanje. Provjeri internet.',
   'server-error': 'Poslužitelj za spajanje trenutno ne radi. Pokušaj ponovno.',

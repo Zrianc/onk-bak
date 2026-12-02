@@ -22,8 +22,8 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.22;
-scene.background = new THREE.Color(0x101219);
-scene.fog = new THREE.Fog(0x101219, 30, 65);
+scene.background = new THREE.Color(0x05050f);
+scene.fog = new THREE.Fog(0x05050f, 30, 70);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 camera.position.set(0, 17, 14);
@@ -138,14 +138,30 @@ for (const [x, z, w, d] of [[0, -H, BOARD + 0.8, 0.4], [0, H, BOARD + 0.8, 0.4],
   scene.add(m);
 }
 
-// stol
+// pod arene: tamni, s neonskom mrežom labirinta (kao Liga Arena Sud)
+const floorTex = canvasTex(256, (g, S) => {
+  g.fillStyle = '#07070f'; g.fillRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(0,212,255,0.35)'; g.lineWidth = 3;
+  g.strokeRect(0, 0, S, S);
+  g.fillStyle = 'rgba(255,215,0,0.55)';
+  g.beginPath(); g.arc(S / 2, S / 2, 6, 0, Math.PI * 2); g.fill(); // žuta točkica
+}, 1);
+floorTex.wrapS = floorTex.wrapT = THREE.RepeatWrapping;
+floorTex.repeat.set(26, 26);
 const table = new THREE.Mesh(
   new THREE.CylinderGeometry(26, 26, 0.4, 72),
-  new THREE.MeshStandardMaterial({ color: 0x6b6559, roughness: 0.8 }),
+  new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.9, emissive: 0xffffff, emissiveMap: floorTex, emissiveIntensity: 0.35 }),
 );
 table.position.y = -0.2;
 table.receiveShadow = true;
 scene.add(table);
+// neonski prstenovi arene
+for (const [r, c] of [[16.5, 0x00d4ff], [17.1, 0xffd700]]) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 8, 160), new THREE.MeshBasicMaterial({ color: c }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.03;
+  scene.add(ring);
+}
 
 // polja: bijeli disk s crnim prstenom
 const cellGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.06, 40);
@@ -601,12 +617,26 @@ function orientCamera() {
   controls.update();
 }
 
+// veliki arkadni natpis preko ekrana
+function banner(title, small = '') {
+  const el = $('banner');
+  el.innerHTML = `${esc(title)}${small ? `<small>${small}</small>` : ''}`;
+  el.classList.remove('show');
+  void el.offsetWidth; // ponovno pokreni animaciju
+  el.classList.add('show');
+}
+
 // svjetla: bijelo kad prva figura izađe na stazu, plavo kad prva uđe u cilj
 function latchLights() {
   if (!G) return;
   const all = G.state.pawns.flat();
   if (!G.lit.white && all.some(q => q >= 0)) { G.lit.white = true; sound('six'); }
-  if (!G.lit.blue && all.some(q => q >= TRACK_STEPS)) { G.lit.blue = true; sound('win'); }
+  if (!G.lit.blue && all.some(q => q >= TRACK_STEPS)) {
+    G.lit.blue = true;
+    sound('win');
+    const p = [0, 1, 2, 3].find(k => G.state.pawns[k].some(q => q >= TRACK_STEPS));
+    if (p !== undefined) banner('U CILJU!', pname(p));
+  }
 }
 
 async function play(ev) {
@@ -617,7 +647,8 @@ async function play(ev) {
       resetPawns(false);
       show('hud');
       orientCamera();
-      setMsg('Igra počinje!');
+      setMsg('Borba počinje!');
+      banner('BORBA!', 'ONK BAK ARENA');
       renderHud();
       break;
     }
@@ -676,6 +707,7 @@ async function play(ev) {
         const { player: cp, pawn: ci } = m.capture;
         sound('capture');
         setMsg(`${pname(p)} je izbacio figuru igrača ${pname(cp)}! Ne ljuti se 😄`);
+        banner('K.O.!', `${pname(p)} ⚔ ${pname(cp)}`);
         await hop(pawns[cp][ci], toWorld(cellOf(cp, ci, -1)), 3, 0.7);
       }
       applyMove(G.state, p, m);
@@ -688,8 +720,9 @@ async function play(ev) {
       G.phase = 'over';
       clearMarkers();
       sound('win');
-      $('winText').innerHTML = `${pname(ev.winner)} je pobijedio! 🎉`;
-      $('againBtn').textContent = mode === 'local' ? 'Nova igra' : 'Natrag u sobu';
+      $('winText').innerHTML = `🏆 ${pname(ev.winner)}<br>POBJEDNIK ARENE!`;
+      banner('POBJEDA!', pname(ev.winner));
+      $('againBtn').textContent = mode === 'local' ? 'Nova borba' : 'Natrag u arenu';
       $('againBtn').classList.toggle('hidden', mode === 'client');
       $('winWait').classList.toggle('hidden', mode !== 'client');
       show(['hud', 'win']);
@@ -819,7 +852,7 @@ function hostJoin(conn) {
   const deny = text => { conn.send({ t: 'deny', text }); setTimeout(() => conn.close(), 600); };
   if (!inLobby) return deny('Igra je već u tijeku. Pričekaj da završi pa se pridruži.');
   const p = ORDER.find(i => lobbySeats[i].kind === 'open');
-  if (p === undefined) return deny('Soba je puna.');
+  if (p === undefined) return deny('Arena je puna.');
   conns.set(conn.peer, conn);
   lastSeen.set(conn.peer, Date.now());
   lobbySeats[p] = { kind: 'human', name: cleanName(conn.metadata?.name) || 'Igrač', owner: conn.peer };
@@ -869,7 +902,7 @@ async function createRoom() {
   const name = cleanName($('name').value);
   if (!name) return menuErr('Upiši svoje ime.');
   saveName(name);
-  busy(true, 'Otvaram sobu…');
+  busy(true, 'Otvaram arenu…');
   try {
     net = await hostRoom({ onJoin: hostJoin, onData: hostData, onLeave: hostLeave, onError: t => setLobbyStatus(t) });
   } catch (err) {
@@ -911,7 +944,7 @@ async function joinGame() {
   if (!name) return menuErr('Upiši svoje ime.');
   if (code.length < 4) return menuErr('Upiši kod sobe.');
   saveName(name);
-  busy(true, 'Spajam se u sobu…');
+  busy(true, 'Ulazim u arenu…');
   try {
     net = await joinRoom(code, name, {
       onData: clientData,
@@ -937,7 +970,7 @@ function clientData(d) {
   if (!d || mode !== 'client') return;
   lastHost = Date.now();
   if (d.t === 'ping') { net.send({ t: 'pong' }); return; }
-  if (d.t === 'closed') { leaveAll(); menuErr('Domaćin je zatvorio sobu.'); return; }
+  if (d.t === 'closed') { leaveAll(); menuErr('Domaćin je zatvorio arenu.'); return; }
   if (d.t === 'welcome') myId = d.id;
   if (d.t === 'deny') { leaveAll(); menuErr(d.text); }
   if (d.t === 'lobby') {
@@ -1015,8 +1048,8 @@ function renderLobby(m) {
   if (host) {
     setLobbyStatus(humans < 2
       ? 'Pošalji prijateljima kod ili poveznicu. Prazna mjesta možeš popuniti računalom.'
-      : `U sobi: ${humans} igrača. Pokreni igru kad ste svi spremni.`);
-  } else setLobbyStatus('Čekamo da domaćin pokrene igru…');
+      : `U areni: ${humans} borca. Pokreni borbu kad ste svi spremni.`);
+  } else setLobbyStatus('Čekamo da domaćin pokrene borbu…');
 }
 
 function buildLocalSetup() {
@@ -1061,7 +1094,7 @@ function renderHud() {
       <span class="dot" style="background:${PLAYERS[p].css}"></span>
       <span>${t} ${esc(seatName(G.seats, p))}${isMine(p) && mode !== 'local' ? ' <i>(ti)</i>' : ''}</span>
       <span class="done">${'●'.repeat(done)}${'○'.repeat(4 - done)}</span></div>`;
-  }).join('') + (mode !== 'local' && net ? `<div class="room">Soba: <b>${esc(net.code)}</b></div>` : '');
+  }).join('') + (mode !== 'local' && net ? `<div class="room">ARENA ${esc(net.code)}</div>` : '');
   const canRoll = G.phase === 'roll' && isMine(G.current);
   const btn = $('rollBtn');
   btn.disabled = !canRoll;
@@ -1125,7 +1158,7 @@ $('localBack').addEventListener('click', () => show('menu'));
 $('startBtn').addEventListener('click', startLocal);
 $('lobbyStart').addEventListener('click', startOnline);
 $('lobbyLeave').addEventListener('click', () => {
-  if (mode === 'host' && conns.size && !confirm('Ako izađeš, soba se zatvara za sve. Izaći?')) return;
+  if (mode === 'host' && conns.size && !confirm('Ako izađeš, arena se zatvara za sve. Izaći?')) return;
   leaveAll();
 });
 $('optFast').addEventListener('change', e => { lobbyOpts.fast = e.target.checked; pushLobby(); });
@@ -1142,7 +1175,7 @@ $('againBtn').addEventListener('click', () => {
   else { E = null; G = null; clearMarkers(); resetPawns(); mode = null; show('localSetup'); }
 });
 $('winLeave').addEventListener('click', () => {
-  if (mode === 'host' && conns.size && !confirm('Ako izađeš, soba se zatvara za sve. Izaći?')) return;
+  if (mode === 'host' && conns.size && !confirm('Ako izađeš, arena se zatvara za sve. Izaći?')) return;
   leaveAll();
 });
 $('menuBtn').addEventListener('click', () => {

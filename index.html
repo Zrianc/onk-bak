@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>Čovječe ne ljuti se 3D</title>
+  <title>ONK BAK · Arena · Čovječe ne ljuti se</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Orbitron:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     {
@@ -16,22 +18,26 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="banner" aria-live="polite"></div>
 
   <div id="menu" class="panel center hidden">
-    <h1>Čovječe ne ljuti se <span>3D</span></h1>
-    <p class="sub">Igraj s prijateljima online ili na jednom uređaju</p>
-    <label class="field">Tvoje ime
+    <div class="dots-row"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <h1 class="arena-title">ONK BAK</h1>
+    <p class="arena-sub">ARENA · ČOVJEČE NE LJUTI SE</p>
+    <p class="sub">Uđi u arenu s prijateljima online ili igraj na jednom uređaju</p>
+    <label class="field">IME BORCA
       <input id="name" maxlength="16" placeholder="npr. Ivan" autocomplete="nickname">
     </label>
-    <p id="joinHint" class="hint hidden">Pozvan si u sobu – upiši ime i klikni „Pridruži se”.</p>
+    <p id="joinHint" class="hint hidden">Pozvan si u arenu – upiši ime i klikni „Uđi”.</p>
     <div class="join">
-      <input id="codeInput" maxlength="8" placeholder="KOD SOBE" autocomplete="off">
-      <button id="joinBtn" class="btn">Pridruži se</button>
+      <input id="codeInput" maxlength="8" placeholder="KOD ARENE" autocomplete="off">
+      <button id="joinBtn" class="btn">Uđi</button>
     </div>
-    <button id="hostBtn" class="big">Napravi novu sobu</button>
+    <button id="hostBtn" class="big">⚔ Otvori novu arenu</button>
     <p id="menuErr" class="err"></p>
     <div class="divider"><span>ili</span></div>
     <button id="localBtn" class="btn ghost">Igra na jednom uređaju</button>
+    <a class="btn ghost link" href="https://zrianc.github.io/Arena_sud/" target="_blank" rel="noopener">🏆 Tablica Arena Sud</a>
     <label class="opt"><input type="checkbox" id="soundOn" checked> Zvuk</label>
     <details class="rules">
       <summary>Pravila</summary>
@@ -51,25 +57,25 @@
   </div>
 
   <div id="localSetup" class="panel center hidden">
-    <h2>Igra na jednom uređaju</h2>
+    <h2 class="arena-h2">JEDAN UREĐAJ</h2>
     <p class="sub">Odaberi tko igra za koju boju</p>
     <div id="setupPlayers"></div>
     <label class="opt"><input type="checkbox" id="fastAi" checked> Brže računalo</label>
     <label class="opt"><input type="checkbox" id="autoMove" checked> Automatski odigraj jedini mogući potez</label>
-    <button id="startBtn" class="big">Igraj!</button>
+    <button id="startBtn" class="big">⚔ U arenu!</button>
     <button id="localBack" class="btn ghost">← Natrag</button>
   </div>
 
   <div id="lobby" class="panel center hidden">
-    <h2>Soba</h2>
+    <h2 class="arena-h2">ARENA</h2>
     <div class="code" id="roomCode">-----</div>
     <button id="copyLink" class="btn">🔗 Kopiraj poveznicu</button>
     <div id="lobbySeats"></div>
     <label class="opt"><input type="checkbox" id="optFast"> Brže računalo</label>
     <label class="opt"><input type="checkbox" id="optAuto"> Automatski odigraj jedini mogući potez</label>
     <p id="lobbyStatus" class="hint"></p>
-    <button id="lobbyStart" class="big">Započni igru</button>
-    <button id="lobbyLeave" class="btn ghost">Izađi iz sobe</button>
+    <button id="lobbyStart" class="big">⚔ Započni borbu</button>
+    <button id="lobbyLeave" class="btn ghost">Izađi iz arene</button>
   </div>
 
   <div id="hud" class="hidden">
@@ -84,7 +90,7 @@
   <div id="win" class="panel center hidden">
     <h2 id="winText"></h2>
     <p id="winWait" class="hint hidden">Čekamo da domaćin otvori novu igru…</p>
-    <button id="againBtn" class="big">Nova igra</button>
+    <button id="againBtn" class="big">Nova borba</button>
     <button id="winLeave" class="btn ghost">Izađi</button>
   </div>
 

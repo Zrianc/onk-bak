@@ -1,6 +1,8 @@
-# Čovječe ne ljuti se 3D
+# ONK BAK · Arena
 
-Klasična društvena igra u 3D-u, izravno u pregledniku (Three.js, bez instalacije).
+Čovječe ne ljuti se u 3D-u kao arkadna arena, u stilu Lige Arena Sud. Igra se izravno u pregledniku (Three.js, bez instalacije).
+
+Tablica lige: https://zrianc.github.io/Arena_sud/
 
 **Igraj:** https://zrianc.github.io/onk-bak/
 
@@ -24,6 +26,8 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 - radi na računalu i mobitelu (povuci za okretanje, dva prsta za zumiranje)
 
 ## Izgled
+- retro arkadno sučelje kao Liga Arena Sud (Press Start 2P / Orbitron, žuto i neonsko plavo)
+- arena s neonskom mrežom i prstenovima oko ploče, natpisi borbe: BORBA!, K.O.!, U CILJU!, POBJEDA!
 - raspored polja i zidova prepisan s prave, ručno rađene ploče (mreža 13x13, simetrična)
 - sivi rebrasti lim s plavim okvirom i LED trakom; šuplji plavi zidovi iste debljine (letvice i L-oblici)
 - polja su metalne podloške
