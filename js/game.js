@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
   GRID, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
@@ -18,41 +19,43 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1b1f2a);
-scene.fog = new THREE.Fog(0x1b1f2a, 25, 55);
+scene.background = new THREE.Color(0x101219);
+scene.fog = new THREE.Fog(0x101219, 30, 65);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
-camera.position.set(0, 14, 12);
+camera.position.set(0, 17, 14);
 
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 0, 0.5);
+const TARGET_SHIFT = 2.6;
+controls.target.set(0, 0, TARGET_SHIFT);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.46;
 controls.minDistance = 8;
-controls.maxDistance = 30;
+controls.maxDistance = 40;
 controls.enablePan = false;
 
-scene.add(new THREE.HemisphereLight(0xfff4e0, 0x404a60, 0.9));
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(6, 16, 8);
+scene.add(new THREE.HemisphereLight(0xf4f0ff, 0x30343f, 1.0));
+const sun = new THREE.DirectionalLight(0xfff6e8, 1.5);
+sun.position.set(6, 18, 9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 50 });
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
+// ploča s bacalištima mora stati na ekran
+const VIEW_HALF = BOARD / 2 + 3.9;
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.fov = 45;
   camera.updateProjectionMatrix();
-  // udalji kameru toliko da cijela ploča stane i na uskom (mobilnom) ekranu
   const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
-  const need = Math.max(18.5, (BOARD / 2 + 0.6) / Math.tan(hfov / 2) + 1.5);
+  const need = Math.max(23, VIEW_HALF / Math.tan(hfov / 2) + 2);
   const dir = camera.position.clone().sub(controls.target).normalize();
   camera.position.copy(controls.target).addScaledVector(dir, need);
-  controls.maxDistance = Math.max(30, need + 6);
+  controls.maxDistance = Math.max(40, need + 8);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -61,133 +64,239 @@ resize();
 const BOARD_TOP = 0.5;
 const CELL_TOP = BOARD_TOP + 0.06;
 const toWorld = ([c, r]) => new THREE.Vector3(c - MID, CELL_TOP, r - MID);
+const BLUE = 0x1f3fe0;
 
-function boardTexture() {
-  const S = 1024, cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const g = cv.getContext('2d');
-  const px = v => (v - MID + BOARD / 2) * S / BOARD;
-  g.fillStyle = '#f3e6c8';
-  g.fillRect(0, 0, S, S);
-  // suptilna tekstura drva
-  for (let i = 0; i < 260; i++) {
-    g.strokeStyle = `rgba(150,110,60,${Math.random() * 0.05})`;
-    g.lineWidth = 1 + Math.random() * 3;
-    const y = Math.random() * S;
-    g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(S / 3, y + 10, S * 2 / 3, y - 10, S, y + 5); g.stroke();
+function canvasTex(size, draw, repeat = 1) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  draw(cv.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  if (repeat !== 1) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
+  return t;
+}
+
+// crna gumirana podloga s reljefom
+const rubberTex = canvasTex(256, (g, S) => {
+  g.fillStyle = '#121214'; g.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < S; x += 8) {
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    g.beginPath(); g.arc(x + 1, y + 1, 2.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.beginPath(); g.arc(x + 2, y + 2, 1.6, 0, Math.PI * 2); g.fill();
   }
-  // obojeni kutovi s kućicama
-  YARD.forEach((cells, p) => {
-    const xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
-    const x0 = px(Math.min(...xs) - 0.5) - 6, y0 = px(Math.min(...ys) - 0.5) - 6;
-    const w = px(Math.max(...xs) + 0.5) - x0 + 6, h = px(Math.max(...ys) + 0.5) - y0 + 6;
-    g.fillStyle = PLAYERS[p].css;
-    g.globalAlpha = 0.35;
-    roundRect(g, x0, y0, w, h, 28); g.fill();
-    g.globalAlpha = 1;
-    g.lineWidth = 6; g.strokeStyle = PLAYERS[p].css;
-    roundRect(g, x0, y0, w, h, 28); g.stroke();
-  });
-  // linije staze
-  g.strokeStyle = '#6b5233'; g.lineWidth = 10; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.beginPath();
-  TRACK.forEach(([c, r], i) => (i ? g.lineTo(px(c), px(r)) : g.moveTo(px(c), px(r))));
-  g.closePath(); g.stroke();
-  // linije prema ciljevima
-  HOME.forEach((cells, p) => {
-    g.strokeStyle = PLAYERS[p].css; g.lineWidth = 14;
-    const entry = TRACK[(START[p] + TRACK.length - ENTRY_BACK) % TRACK.length];
-    g.beginPath(); g.moveTo(px(entry[0]), px(entry[1]));
-    cells.forEach(([c, r]) => g.lineTo(px(c), px(r)));
-    g.stroke();
-  });
-  // natpis
-  g.fillStyle = '#6b5233';
-  g.font = 'bold 34px Georgia, serif';
-  g.textAlign = 'center';
-  g.fillText('Čovječe ne ljuti se', S / 2, px(GRID - 0.5) + 30);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-function roundRect(g, x, y, w, h, r) {
-  g.beginPath();
-  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
-  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
-}
+  for (let i = 0; i < 500; i++) {
+    g.fillStyle = `rgba(200,200,210,${Math.random() * 0.18})`;
+    g.fillRect(Math.random() * S, Math.random() * S, 1, 1);
+  }
+}, 8);
+const rubberBump = rubberTex.clone();
+rubberBump.colorSpace = THREE.NoColorSpace;
 
-const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 });
+// plava boja nanesena kistom
+const paintTex = canvasTex(256, (g, S) => {
+  g.fillStyle = '#1f3fe0'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 900; i++) {
+    const l = 30 + Math.random() * 70;
+    g.strokeStyle = Math.random() < 0.5 ? `rgba(10,20,90,${Math.random() * 0.25})` : `rgba(120,150,255,${Math.random() * 0.18})`;
+    g.lineWidth = 1 + Math.random() * 2;
+    const x = Math.random() * S, y = Math.random() * S;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (Math.random() - 0.5) * 6); g.stroke();
+  }
+});
+paintTex.wrapS = paintTex.wrapT = THREE.RepeatWrapping;
+
+const blackMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.9 });
+const boardTopMat = new THREE.MeshStandardMaterial({ map: rubberTex, bumpMap: rubberBump, bumpScale: 0.6, roughness: 0.95 });
 const board = new THREE.Mesh(
   new THREE.BoxGeometry(BOARD, BOARD_TOP, BOARD),
-  [wood, wood, new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 }), wood, wood, wood],
+  [blackMat, blackMat, boardTopMat, blackMat, blackMat, blackMat],
 );
 board.position.y = BOARD_TOP / 2;
 board.receiveShadow = true;
 board.castShadow = true;
 scene.add(board);
 
-// okvir
-const frameMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1a, roughness: 0.6 });
-const H = BOARD / 2 + 0.15;
-for (const [x, z, w, d] of [[0, -H, BOARD + 0.6, 0.3], [0, H, BOARD + 0.6, 0.3], [-H, 0, 0.3, BOARD], [H, 0, 0.3, BOARD]]) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, BOARD_TOP + 0.2, d), frameMat);
-  m.position.set(x, (BOARD_TOP + 0.2) / 2, z);
+// plavi okvir
+const paintMat = new THREE.MeshStandardMaterial({ map: paintTex, color: 0xffffff, roughness: 0.75 });
+const H = BOARD / 2 + 0.2;
+const FRAME_H = BOARD_TOP + 0.35;
+for (const [x, z, w, d] of [[0, -H, BOARD + 0.8, 0.4], [0, H, BOARD + 0.8, 0.4], [-H, 0, 0.4, BOARD], [H, 0, 0.4, BOARD]]) {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, FRAME_H, d, 3, 0.08), paintMat);
+  m.position.set(x, FRAME_H / 2, z);
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
 }
 
 // stol
 const table = new THREE.Mesh(
-  new THREE.CylinderGeometry(22, 22, 0.4, 64),
-  new THREE.MeshStandardMaterial({ color: 0x2c3242, roughness: 0.95 }),
+  new THREE.CylinderGeometry(26, 26, 0.4, 72),
+  new THREE.MeshStandardMaterial({ color: 0xd9d4c8, roughness: 0.8 }),
 );
 table.position.y = -0.2;
 table.receiveShadow = true;
 scene.add(table);
 
-// polja
-const cellGeo = new THREE.CylinderGeometry(0.4, 0.42, 0.08, 40);
-function addCell(cell, color, ring = false) {
-  const m = new THREE.Mesh(cellGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.5 }));
+// polja: bijeli disk s crnim prstenom
+const cellGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.06, 40);
+const ringGeo = new THREE.TorusGeometry(0.37, 0.07, 10, 40);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.5 });
+const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f4ee, roughness: 0.4 });
+function addCell(cell, discMat, rMat = ringMat) {
   const p = toWorld(cell);
-  m.position.set(p.x, BOARD_TOP + 0.03, p.z);
-  m.receiveShadow = true;
-  scene.add(m);
-  if (ring) {
-    const r = new THREE.Mesh(
-      new THREE.TorusGeometry(0.42, 0.04, 8, 40),
-      new THREE.MeshStandardMaterial({ color: 0x3a2a18 }),
-    );
-    r.rotation.x = Math.PI / 2;
-    r.position.set(p.x, BOARD_TOP + 0.07, p.z);
-    scene.add(r);
-  }
+  const d = new THREE.Mesh(cellGeo, discMat);
+  d.position.set(p.x, BOARD_TOP + 0.03, p.z);
+  d.receiveShadow = true;
+  const r = new THREE.Mesh(ringGeo, rMat);
+  r.rotation.x = Math.PI / 2;
+  r.position.set(p.x, BOARD_TOP + 0.05, p.z);
+  r.receiveShadow = true;
+  scene.add(d, r);
 }
-const tint = (hex, k) => new THREE.Color(hex).lerp(new THREE.Color(0xffffff), k);
+const colorMat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4 });
 TRACK.forEach((c, i) => {
   const owner = START.indexOf(i);
-  addCell(c, owner >= 0 ? PLAYERS[owner].color : 0xfffaf0, true);
+  addCell(c, owner >= 0 ? colorMat(PLAYERS[owner].color) : whiteMat);
 });
-HOME.forEach((cells, p) => cells.forEach(c => addCell(c, tint(PLAYERS[p].color, 0.25), true)));
-YARD.forEach((cells, p) => cells.forEach(c => addCell(c, tint(PLAYERS[p].color, 0.45))));
+HOME.forEach((cells, p) => cells.forEach(c => addCell(c, whiteMat, colorMat(PLAYERS[p].color))));
+YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Color(PLAYERS[p].color).multiplyScalar(0.35)))));
 
-// ---------- Figure ----------
-const pawnProfile = [
-  [0, 0], [0.32, 0], [0.33, 0.05], [0.3, 0.1], [0.22, 0.16], [0.16, 0.3], [0.12, 0.48],
-  [0.17, 0.53], [0.17, 0.57], [0.1, 0.6], [0, 0.6],
-].map(([x, y]) => new THREE.Vector2(x, y));
-const pawnBodyGeo = new THREE.LatheGeometry(pawnProfile, 32);
-const pawnHeadGeo = new THREE.SphereGeometry(0.17, 32, 16);
+// plave pregrade između staza: L-oblici i kraći blokovi, kao na pravoj ploči
+// (zadaju se za gornji lijevi dio ploče i zrcale na ostala tri)
+const WALL_PARTS = [
+  [3, 1, 3, 3], [1, 3, 2, 3],   // L-pregrada uz kućicu
+  [6, 1, 6, 2], [6, 4, 6, 4],   // u kraku uz cilj
+];
+const rot = ([x, y]) => [GRID - 1 - y, x]; // okret za 90° u smjeru kazaljke
+let seed = 7;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+for (let k = 0; k < 4; k++) {
+  for (const part of WALL_PARTS) {
+    let a = [part[0], part[1]], b = [part[2], part[3]];
+    for (let j = 0; j < k; j++) { a = rot(a); b = rot(b); }
+    const w = Math.abs(b[0] - a[0]) + 0.86, d = Math.abs(b[1] - a[1]) + 0.86;
+    const h = 0.68 + rnd() * 0.14;
+    const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, 0.22), paintMat);
+    const c = toWorld([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    m.position.set(c.x + (rnd() - 0.5) * 0.05, BOARD_TOP + h / 2, c.z + (rnd() - 0.5) * 0.05);
+    m.rotation.y = (rnd() - 0.5) * 0.05; // ručno rađeno, nije savršeno ravno
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+  }
+}
+
+// ---------- Postolje u sredini sa žutom kuglom ----------
+const PED_Y = BOARD_TOP + 0.42;   // postolje lebdi iznad ploče da se ispod vidi svjetlo
+const pedestal = new THREE.Group();
+const pedBaseMat = new THREE.MeshStandardMaterial({ color: 0x0d0d0f, roughness: 0.5, emissive: 0x2a6bff, emissiveIntensity: 0 });
+const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, PED_Y - BOARD_TOP, 32), pedBaseMat);
+pedBase.position.y = (BOARD_TOP + PED_Y) / 2;
+const pedTopMat = paintMat.clone();
+pedTopMat.emissive = new THREE.Color(0x2a6bff);
+pedTopMat.emissiveIntensity = 0;
+const pedTop = new THREE.Mesh(new RoundedBoxGeometry(1.85, 0.45, 1.85, 4, 0.14), pedTopMat);
+pedTop.position.y = PED_Y + 0.225;
+pedTop.castShadow = pedTop.receiveShadow = true;
+pedestal.add(pedBase, pedTop);
+// četiri crna prstena na postolju, kao na pravoj ploči
+for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+  const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.06, 8, 24), ringMat);
+  r.rotation.x = Math.PI / 2;
+  r.position.set(x, PED_Y + 0.46, z);
+  pedestal.add(r);
+}
+scene.add(pedestal);
+
+const ball = new THREE.Group();
+const ballMat = new THREE.MeshStandardMaterial({ color: 0xffd21a, roughness: 0.45, emissive: 0x3a2a00 });
+const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), ballMat);
+ballMesh.castShadow = true;
+ball.add(ballMesh);
+const eyeW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+const eyeB = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2 });
+for (const s of [-1, 1]) {
+  const e = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 16), eyeW);
+  e.position.set(s * 0.17, 0.15, 0.42);
+  const pu = new THREE.Mesh(new THREE.SphereGeometry(0.065, 16, 12), eyeB);
+  pu.position.set(s * 0.17, 0.15, 0.53);
+  ball.add(e, pu);
+}
+const BALL_Y = PED_Y + 0.45 + 0.5;
+ball.position.set(0, BALL_Y, 0);
+scene.add(ball);
+
+// ---------- Svjetla koja se pale tijekom igre ----------
+function glowTexture(radial) {
+  return canvasTex(256, (g, S) => {
+    const gr = radial
+      ? g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2)
+      : g.createLinearGradient(0, 0, 0, S);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(radial ? 0.35 : 0.25, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  });
+}
+const glowMat = (tex, color) => new THREE.MeshBasicMaterial({
+  map: tex, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+
+// plavo svjetlo ispod postolja – kad prva figura uđe u cilj
+const blueGlow = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), glowMat(glowTexture(true), 0x2a6bff));
+const blueRingMat = new THREE.MeshBasicMaterial({ color: 0x4d86ff, transparent: true, opacity: 0 });
+const blueRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 10, 64), blueRingMat);
+blueRing.rotation.x = Math.PI / 2;
+blueRing.position.y = BOARD_TOP + 0.1;
+scene.add(blueRing);
+blueGlow.rotation.x = -Math.PI / 2;
+blueGlow.position.y = BOARD_TOP + 0.09;
+scene.add(blueGlow);
+const blueLight = new THREE.PointLight(0x3070ff, 0, 7, 1.2);
+blueLight.position.set(0, BOARD_TOP + 0.25, 0);
+scene.add(blueLight);
+
+// bijelo svjetlo uz rub ploče prema unutra – kad prva figura izađe na stazu
+const whiteGlows = [];
+const edgeTex = glowTexture(false);
+const IN = BOARD / 2;
+for (let k = 0; k < 4; k++) {
+  const g = new THREE.Group();
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(BOARD - 0.1, 0.06, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 }));
+  strip.position.set(0, BOARD_TOP + 0.08, -IN + 0.05);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(BOARD - 0.1, 1.6), glowMat(edgeTex, 0xffffff));
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.set(0, BOARD_TOP + 0.085, -IN + 0.8);
+  g.add(strip, plane);
+  g.rotation.y = k * Math.PI / 2;
+  scene.add(g);
+  whiteGlows.push(strip.material, plane.material);
+}
+const whiteLights = [0, 1, 2, 3].map(k => {
+  const l = new THREE.PointLight(0xffffff, 0, 9, 1.4);
+  const a = k * Math.PI / 2;
+  l.position.set(Math.sin(a) * (IN - 0.6), BOARD_TOP + 0.9, -Math.cos(a) * (IN - 0.6));
+  scene.add(l);
+  return l;
+});
+const glow = { white: 0, blue: 0 };
+
+// ---------- Figure (zaobljene, kao na pravoj ploči) ----------
+const pawnProfile = [[0, 0], [0.27, 0], [0.29, 0.03], [0.29, 0.42]];
+for (let k = 1; k <= 10; k++) {
+  const a = (k / 10) * Math.PI / 2;
+  pawnProfile.push([Math.cos(a) * 0.29, 0.42 + Math.sin(a) * 0.29]);
+}
+const pawnGeo = new THREE.LatheGeometry(pawnProfile.map(([x, y]) => new THREE.Vector2(x, y)), 32);
 
 const pawns = PLAYERS.map((pl, p) => [0, 1, 2, 3].map(i => {
-  const mat = new THREE.MeshStandardMaterial({ color: pl.color, roughness: 0.25, metalness: 0.1 });
+  const mat = new THREE.MeshStandardMaterial({ color: pl.color, roughness: 0.55 });
   const g = new THREE.Group();
-  const body = new THREE.Mesh(pawnBodyGeo, mat);
-  const head = new THREE.Mesh(pawnHeadGeo, mat);
-  head.position.y = 0.72;
-  for (const m of [body, head]) { m.castShadow = true; m.userData.pawnRef = { p, i }; }
-  g.add(body, head);
+  const body = new THREE.Mesh(pawnGeo, mat);
+  body.castShadow = true;
+  body.userData.pawnRef = { p, i };
+  g.add(body);
   g.userData = { p, i, mat };
   g.visible = false;
   scene.add(g);
@@ -199,14 +308,14 @@ function placePawn(p, i, progress) {
 }
 
 // oznake odredišta
-const markerGeo = new THREE.TorusGeometry(0.36, 0.06, 10, 40);
+const markerGeo = new THREE.TorusGeometry(0.4, 0.07, 10, 40);
 const markers = [];
 function showMarkers(moves, color) {
   clearMarkers();
   for (const m of moves) {
     const mk = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
     mk.rotation.x = Math.PI / 2;
-    mk.position.copy(toWorld(cellOf(G.current, m.pawn, m.to))).setY(CELL_TOP + 0.03);
+    mk.position.copy(toWorld(cellOf(G.current, m.pawn, m.to))).setY(CELL_TOP + 0.06);
     mk.userData.move = m;
     scene.add(mk);
     markers.push(mk);
@@ -214,29 +323,68 @@ function showMarkers(moves, color) {
 }
 function clearMarkers() { markers.splice(0).forEach(m => scene.remove(m)); }
 
+// ---------- Bacališta ispred svakog igrača ----------
+// strana stola ispred igrača: crveni dolje, zeleni lijevo, žuti gore, plavi desno
+const sideAngle = p => ((p + 1) % 4) * -Math.PI / 2; // isti kut kao kamera igrača
+const TRAY_DIST = BOARD / 2 + 0.4 + 0.35 + 1.55;
+const TRAY_W = 7, TRAY_D = 3.1, TRAY_H = 0.5, TRAY_FLOOR = 0.1;
+const corkTex = canvasTex(256, (g, S) => {
+  g.fillStyle = '#b98a4e'; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 4000; i++) {
+    const c = Math.random() < 0.5 ? `rgba(90,55,20,${Math.random() * 0.5})` : `rgba(230,190,130,${Math.random() * 0.4})`;
+    g.fillStyle = c;
+    g.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 2, 1 + Math.random() * 2);
+  }
+}, 3);
+const corkMat = new THREE.MeshStandardMaterial({ map: corkTex, roughness: 1 });
+const trayFrameMat = new THREE.MeshStandardMaterial({ color: 0x111113, roughness: 0.6 });
+const trays = [0, 1, 2, 3].map(p => {
+  const g = new THREE.Group();
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(TRAY_W, TRAY_FLOOR, TRAY_D), corkMat);
+  floor.position.y = TRAY_FLOOR / 2;
+  floor.receiveShadow = true;
+  g.add(floor);
+  const t = 0.14;
+  for (const [x, z, w, d] of [[0, -TRAY_D / 2, TRAY_W + t, t], [0, TRAY_D / 2, TRAY_W + t, t], [-TRAY_W / 2, 0, t, TRAY_D], [TRAY_W / 2, 0, t, TRAY_D]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, TRAY_H, d), trayFrameMat);
+    m.position.set(x, TRAY_H / 2, z);
+    m.castShadow = m.receiveShadow = true;
+    g.add(m);
+  }
+  // obrub u boji igrača
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(TRAY_W - 0.4, 0.02, 0.06), colorMat(PLAYERS[p].color));
+  lip.position.set(0, TRAY_H + 0.01, TRAY_D / 2);
+  g.add(lip);
+  const a = sideAngle(p);
+  g.position.set(Math.sin(a) * TRAY_DIST, 0, Math.cos(a) * TRAY_DIST);
+  g.rotation.y = a;
+  scene.add(g);
+  return g;
+});
+// točka u bacalištu igrača p (lokalno: x po širini, z po dubini)
+function trayPoint(p, x, z, y) {
+  return trays[p].localToWorld(new THREE.Vector3(x, y, z));
+}
+
 // ---------- Kocka ----------
 function dieFace(n) {
-  const S = 256, cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#fdfdfb'; g.fillRect(0, 0, S, S);
-  g.fillStyle = '#1a1a1a';
-  const pos = {
-    1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.25, .25], [.5, .5], [.75, .75]],
-    4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]],
-    5: [[.25, .25], [.75, .25], [.5, .5], [.25, .75], [.75, .75]],
-    6: [[.27, .22], [.73, .22], [.27, .5], [.73, .5], [.27, .78], [.73, .78]],
-  }[n];
-  for (const [x, y] of pos) { g.beginPath(); g.arc(x * S, y * S, S * 0.09, 0, Math.PI * 2); g.fill(); }
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.35 });
+  return new THREE.MeshStandardMaterial({ roughness: 0.35, map: canvasTex(256, (g, S) => {
+    g.fillStyle = '#f2ead8'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#1a1a1a';
+    const pos = {
+      1: [[.5, .5]], 2: [[.27, .27], [.73, .73]], 3: [[.25, .25], [.5, .5], [.75, .75]],
+      4: [[.27, .27], [.73, .27], [.27, .73], [.73, .73]],
+      5: [[.25, .25], [.75, .25], [.5, .5], [.25, .75], [.75, .75]],
+      6: [[.27, .22], [.73, .22], [.27, .5], [.73, .5], [.27, .78], [.73, .78]],
+    }[n];
+    for (const [x, y] of pos) { g.beginPath(); g.arc(x * S, y * S, S * 0.09, 0, Math.PI * 2); g.fill(); }
+  }) });
 }
 // redoslijed lica BoxGeometry: +x, -x, +y, -y, +z, -z
-const die = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.7, 0.7), [3, 4, 1, 6, 2, 5].map(dieFace));
+const die = new THREE.Mesh(new RoundedBoxGeometry(0.7, 0.7, 0.7, 4, 0.08), [3, 4, 1, 6, 2, 5].map(dieFace));
 die.castShadow = true;
-const DIE_REST_Y = CELL_TOP + 0.35;
-die.position.set(0, DIE_REST_Y, 0);
+const DIE_REST_Y = TRAY_FLOOR + 0.35;
+die.position.copy(trayPoint(3, 0, 0, DIE_REST_Y));
 scene.add(die);
 
 const FACE_UP = {
@@ -266,15 +414,19 @@ async function rollDieAnim(value, player) {
   target.premultiply(yaw);
   const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
   const spin = Math.PI * (5 + Math.random() * 3);
-  const from = toWorld(YARD[player][0]).multiplyScalar(0.45);
+  // kocka se baca s ruba ploče u bacalište ispred igrača
+  const rx = (Math.random() - 0.5) * (TRAY_W - 1.6), rz = (Math.random() - 0.5) * (TRAY_D - 1.4);
+  const from = trayPoint(player, rx * 0.3, -TRAY_D / 2 - 1.2, 2.2);
+  const to = trayPoint(player, rx, rz, DIE_REST_Y);
   const q = new THREE.Quaternion();
   await tween(1.0 / speed(), t => {
     const e = ease(t);
-    die.position.set(from.x * (1 - e), DIE_REST_Y + Math.abs(Math.sin(t * Math.PI * 2.5)) * 1.6 * (1 - t), from.z * (1 - e));
+    die.position.lerpVectors(from, to, e);
+    die.position.y = DIE_REST_Y + (from.y - DIE_REST_Y) * (1 - e) * Math.abs(Math.cos(t * Math.PI * 2.5));
     q.setFromAxisAngle(axis, spin * (1 - e));
     die.quaternion.copy(target).multiply(q);
   });
-  die.position.set(0, DIE_REST_Y, 0);
+  die.position.copy(to);
   die.quaternion.copy(target);
   sound('land');
 }
@@ -381,15 +533,24 @@ function orientCamera() {
   const theta = -((p + 1) % 4) * Math.PI / 2; // vlastita kućica u donjem lijevom kutu
   const off = camera.position.clone().sub(controls.target);
   const r = Math.hypot(off.x, off.z);
+  controls.target.set(Math.sin(theta) * TARGET_SHIFT, 0, Math.cos(theta) * TARGET_SHIFT);
   camera.position.set(controls.target.x + r * Math.sin(theta), camera.position.y, controls.target.z + r * Math.cos(theta));
   controls.update();
+}
+
+// svjetla: bijelo kad prva figura izađe na stazu, plavo kad prva uđe u cilj
+function latchLights() {
+  if (!G) return;
+  const all = G.state.pawns.flat();
+  if (!G.lit.white && all.some(q => q >= 0)) { G.lit.white = true; sound('six'); }
+  if (!G.lit.blue && all.some(q => q >= TRACK_STEPS)) { G.lit.blue = true; sound('win'); }
 }
 
 async function play(ev) {
   switch (ev.t) {
     case 'start': {
       clearMarkers();
-      G = { seats: clone(ev.seats), state: clone(ev.state), current: -1, roll: 0, phase: 'idle', moves: [], fast: ev.fast, over: false };
+      G = { seats: clone(ev.seats), state: clone(ev.state), current: -1, roll: 0, phase: 'idle', moves: [], fast: ev.fast, over: false, lit: { white: false, blue: false } };
       resetPawns(false);
       show('hud');
       orientCamera();
@@ -407,6 +568,7 @@ async function play(ev) {
       G.state = clone(ev.state);
       G.phase = 'roll'; G.roll = 0; G.moves = [];
       resetPawns(false);
+      latchLights();
       const me = isMine(G.current);
       if (ev.extra) setMsg(`Šestica! ${pname(G.current)} baca ponovno.`);
       else if (me) setMsg(`${pname(G.current)}, na redu si – baci kocku!`);
@@ -454,6 +616,7 @@ async function play(ev) {
         await hop(pawns[cp][ci], toWorld(cellOf(cp, ci, -1)), 3, 0.7);
       }
       applyMove(G.state, p, m);
+      latchLights();
       renderHud();
       break;
     }
@@ -953,6 +1116,25 @@ renderer.setAnimationLoop(() => {
     markers.forEach(mk => { mk.material.opacity = 0.5 + 0.4 * Math.sin(el * 6); mk.rotation.z = el; });
   }
   if (G && G.phase === 'roll' && isMine(G.current)) die.position.y = DIE_REST_Y + 0.08 + Math.sin(el * 4) * 0.08;
+  // svjetla se polako pale / gase
+  const tw = G ? (G.lit.white ? 1 : 0) : 0, tb = G ? (G.lit.blue ? 1 : 0) : 0;
+  glow.white += (tw - glow.white) * 0.03;
+  glow.blue += (tb - glow.blue) * 0.03;
+  const flick = 0.9 + 0.1 * Math.sin(el * 3);
+  whiteGlows.forEach((m, k) => { m.opacity = glow.white * (k % 2 ? 0.75 : 1) * flick; });
+  whiteLights.forEach(l => { l.intensity = glow.white * 7; });
+  blueGlow.material.opacity = glow.blue * (0.8 + 0.2 * Math.sin(el * 2.5));
+  const bp = 0.8 + 0.2 * Math.sin(el * 2.5);
+  blueLight.intensity = glow.blue * 30 * bp;
+  pedBaseMat.emissiveIntensity = glow.blue * 2.5 * bp;
+  blueRingMat.opacity = glow.blue * bp;
+  pedTopMat.emissiveIntensity = glow.blue * 0.35 * bp;
+  // kugla gleda prema igraču na redu i lagano lebdi
+  const want = G && G.current >= 0 ? sideAngle(G.current) : el * 0.4;
+  let da = want - ball.rotation.y;
+  da = Math.atan2(Math.sin(da), Math.cos(da));
+  ball.rotation.y += da * 0.06;
+  ball.position.y = BALL_Y + Math.sin(el * 1.8) * 0.06;
   if (!G) controls.autoRotate = true, controls.autoRotateSpeed = 0.6;
   else controls.autoRotate = false;
   controls.update();

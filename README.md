@@ -23,6 +23,13 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 - izbacivanje protivničkih figura, 3 pokušaja za šesticu, ponovno bacanje nakon 6
 - radi na računalu i mobitelu (povuci za okretanje, dva prsta za zumiranje)
 
+## Izgled
+- crna gumirana ploča s plavim okvirom i plavim pregradama (L-oblici i blokovi)
+- u sredini plavo postolje sa žutom kuglom koja gleda prema igraču na redu
+- ispred svakog igrača bacalište s plutom u koje se baca kocka
+- **bijelo svjetlo** uz rub ploče upali se kad prva figura izađe na stazu
+- **plavo svjetlo** ispod postolja upali se kad prva figura uđe u cilj
+
 ## Kontrole
 - **Baci kocku:** klik na kocku, gumb ili razmaknica
 - **Odaberi figuru:** klik na figuru ili na označeno odredište, ili tipke 1–4
