@@ -35,7 +35,7 @@ export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
 export const HOME = forAll([[1, 5], [2, 5], [3, 5], [4, 5]]);
 
 // Kućice su u samim kutovima ploče.
-export const YARD = forAll([[0.5, 0.5], [1.5, 0.5], [0.5, 1.5], [1.5, 1.5]]);
+export const YARD = forAll([[0.3, 0.3], [1.25, 0.3], [0.3, 1.25], [1.25, 1.25]]);
 
 export const PLAYERS = [
   { name: 'Zeleni', color: 0x2e9e4a, css: '#2e9e4a' },

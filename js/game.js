@@ -184,6 +184,7 @@ YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Colo
 const WALL_PARTS = [
   [[1, 4], [4, 4], [4, 2]],       // L-zid između cilja i staze
   [[1, 6], [3, 6]],               // letvica s druge strane cilja
+  [[2, 0], [2, 2], [0, 2]],       // L-zid koji zatvara kućicu u kutu
 ];
 const WALL_H = 0.95, WALL_W = 0.8, WALL_T = 0.06, WALL_R = 0.28;
 const wallTex = canvasTex(128, (g, S) => {
