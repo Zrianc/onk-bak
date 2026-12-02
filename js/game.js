@@ -378,7 +378,7 @@ function resetPawns(visibleAll = true) {
 function orientCamera() {
   let p = ORDER.find(isMine);
   if (mode === 'local' || p === undefined) p = 3;
-  const theta = -((p + 1) % 4) * Math.PI / 2;
+  const theta = -((p + 2) % 4) * Math.PI / 2; // vlastita kućica okrenuta prema igraču
   const off = camera.position.clone().sub(controls.target);
   const r = Math.hypot(off.x, off.z);
   camera.position.set(controls.target.x + r * Math.sin(theta), camera.position.y, controls.target.z + r * Math.cos(theta));
