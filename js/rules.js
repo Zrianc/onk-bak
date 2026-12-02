@@ -16,11 +16,14 @@ export const TRACK = (() => {
 
 export const START = [0, 11, 22, 33];
 
+// Ulaz u cilj je s 9. polja od 10 prije vlastitog izlaznog polja
+// (10. polje ispred izlaza vlastite figure ne prolaze).
+export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
 export const HOME = [
-  [[4,1],[4,2],[4,3],[4,4]],
-  [[10,4],[9,4],[8,4],[7,4]],
-  [[7,10],[7,9],[7,8],[7,7]],
-  [[1,7],[2,7],[3,7],[4,7]],
+  [[3,1],[3,2],[3,3],[3,4]],
+  [[10,3],[9,3],[8,3],[7,3]],
+  [[8,10],[8,9],[8,8],[8,7]],
+  [[1,8],[2,8],[3,8],[4,8]],
 ];
 
 export const YARD = [
@@ -46,6 +49,7 @@ export const PATH = [0, 1, 2, 3].map(p => {
     if (k > 0 && START.includes(a)) continue;
     cells.push({ abs: a, cell: TRACK[a] });
   }
+  cells.splice(cells.length - (ENTRY_BACK - 1)); // zadnje polje prije izlaza se ne prolazi
   HOME[p].forEach((c, k) => cells.push({ home: k, cell: c }));
   return cells;
 });

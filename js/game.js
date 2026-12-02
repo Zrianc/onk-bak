@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
-  GRID, TRACK, TRACK_STEPS, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
+  GRID, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
   hasOnTrack, hasWon, aiChoose,
 } from './rules.js';
 
@@ -96,7 +96,7 @@ function boardTexture() {
   // linije prema ciljevima
   HOME.forEach((cells, p) => {
     g.strokeStyle = PLAYERS[p].css; g.lineWidth = 14;
-    const entry = TRACK[(START[p] + TRACK.length - 1) % TRACK.length];
+    const entry = TRACK[(START[p] + TRACK.length - ENTRY_BACK) % TRACK.length];
     g.beginPath(); g.moveTo(px(entry[0]), px(entry[1]));
     cells.forEach(([c, r]) => g.lineTo(px(c), px(r)));
     g.stroke();
