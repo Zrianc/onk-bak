@@ -4,12 +4,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
-  GRID, rot, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
+  GRID, rot, WALLS, TRACK, TRACK_STEPS, ENTRY_BACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
   hasOnTrack, hasWon, aiChoose,
 } from './rules.js';
 
 // ---------- Osnovna scena ----------
-const BOARD = GRID + 2;               // ploča s rubom
+const BOARD = GRID + 1;               // ploča s rubom
 const MID = (GRID - 1) / 2;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -181,11 +181,6 @@ YARD.forEach((cells, p) => cells.forEach(c => addCell(c, colorMat(new THREE.Colo
 // Plavi zidovi: šuplje trake plavog lima s uzorkom, otvorene odozgo,
 // sve iste debljine i visine (letvice i L-oblici), kao na pravoj ploči.
 // Zadaju se za gornji lijevi dio ploče i okreću na ostala tri.
-const WALL_PARTS = [
-  [[1, 4], [4, 4], [4, 2]],       // L-zid između cilja i staze
-  [[1, 6], [3, 6]],               // letvica s druge strane cilja
-  [[2, 0], [2, 2], [0, 2]],       // L-zid koji zatvara kućicu u kutu
-];
 const WALL_H = 0.95, WALL_W = 0.8, WALL_T = 0.06, WALL_R = 0.28;
 const wallTex = canvasTex(128, (g, S) => {
   g.fillStyle = '#1c3fd6'; g.fillRect(0, 0, S, S);
@@ -228,7 +223,8 @@ function addWall(pts) {
   const endA = pts.length === 3 ? pts[0] : pts[1];
   const endB = pts.length === 3 ? pts[2] : null;
   const dir = (t, f) => [Math.sign(t[0] - f[0]), Math.sign(t[1] - f[1])];
-  const d1 = dir(endA, corner);
+  let d1 = dir(endA, corner);
+  if (!d1[0] && !d1[1]) d1 = [1, 0]; // kratki blok od jednog polja
   const d2 = endB ? dir(endB, corner) : [-d1[1], d1[0]];
   const L1 = Math.abs(endA[0] - corner[0]) + Math.abs(endA[1] - corner[1]);
   const L2 = endB ? Math.abs(endB[0] - corner[0]) + Math.abs(endB[1] - corner[1]) : null;
@@ -247,14 +243,14 @@ function addWall(pts) {
   m.castShadow = m.receiveShadow = true;
   scene.add(m);
 }
-for (let k = 0; k < 4; k++) for (const part of WALL_PARTS) addWall(part.map(c => rot(c, k)));
+for (let k = 0; k < 4; k++) for (const part of WALLS) addWall(part.map(c => rot(c, k)));
 
 // ---------- Postolje u sredini sa žutom kuglom ----------
 const pedestal = new THREE.Group();
 // podnožje postolja: traka koja svijetli plavo kad prva figura uđe u cilj
 const pedBaseMat = new THREE.MeshStandardMaterial({ color: 0x0a1440, roughness: 0.3, emissive: 0x3d7dff, emissiveIntensity: 0, transparent: true, opacity: 0.9 });
 const PED_BAND = PED_Y - BOARD_TOP;
-for (const [w, d] of [[3.6, 1.6], [1.6, 3.6]]) {
+for (const [w, d] of [[2.6, 2.6]]) {
   const band = new THREE.Mesh(new RoundedBoxGeometry(w, PED_BAND, d, 3, 0.06), pedBaseMat);
   band.position.y = BOARD_TOP + PED_BAND / 2;
   pedestal.add(band);
@@ -263,8 +259,8 @@ const pedTopMat = wallMat.clone();
 pedTopMat.side = THREE.FrontSide;
 pedTopMat.emissive = new THREE.Color(0x2a6bff);
 pedTopMat.emissiveIntensity = 0;
-// postolje u obliku križa – doseže kraj sva četiri cilja
-for (const [w, d] of [[3.85, 1.85], [1.85, 3.85]]) {
+// kvadratno postolje: na njemu je zadnje polje cilja svake boje
+for (const [w, d] of [[2.85, 2.85]]) {
   const top = new THREE.Mesh(new RoundedBoxGeometry(w, PED_H, d, 4, 0.14), pedTopMat);
   top.position.y = PED_Y + PED_H / 2;
   top.castShadow = top.receiveShadow = true;

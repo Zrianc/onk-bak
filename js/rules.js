@@ -1,22 +1,10 @@
 // Pravila igre "Čovječe ne ljuti se" – čista logika, bez grafike.
 // Koordinate polja su [stupac, red].
 
-// Staza je križ na mreži 12x12 s krakovima širine 6, a kutovi ploče (3x3)
-// ostaju slobodni za kućice. Staza ima 44 polja: 4 izlazna polja,
-// a između svaka dva izlazna točno 10 polja na koja figure mogu stati.
-// U svakom kraku je cilj, s pregradom s obje strane prema stazi.
-export const GRID = 12;
-export const TRACK = (() => {
-  const t = [];
-  const seg = (x0, y0, x1, y1) => {
-    const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
-    for (let x = x0, y = y0; ; x += dx, y += dy) { t.push([x, y]); if (x === x1 && y === y1) break; }
-  };
-  seg(0, 3, 3, 3);   seg(3, 2, 3, 0);   seg(4, 0, 8, 0);   seg(8, 1, 8, 3);
-  seg(9, 3, 11, 3);  seg(11, 4, 11, 8); seg(10, 8, 8, 8);  seg(8, 9, 8, 11);
-  seg(7, 11, 3, 11); seg(3, 10, 3, 8);  seg(2, 8, 0, 8);   seg(0, 7, 0, 4);
-  return t;
-})();
+// Raspored je prepisan s prave, ručno rađene ploče (mreža 13x13, postolje u sredini).
+// Ploča je simetrična: zadaje se gornji lijevi dio, a ostala tri se dobiju okretanjem za 90°.
+// Staza ima 44 polja: 4 izlazna polja, a između svaka dva izlazna točno 10 polja.
+export const GRID = 13;
 
 // okret za 90° u smjeru kazaljke oko središta ploče
 export const rot = ([x, y], k = 1) => {
@@ -25,17 +13,33 @@ export const rot = ([x, y], k = 1) => {
 };
 const forAll = cells => [0, 1, 2, 3].map(k => cells.map(c => rot(c, k)));
 
-// Izlazna polja: prvo polje staze ispred kućice u kutu ploče.
+// izlazno polje zelenog i 10 polja do izlaznog polja žutog
+const SECTOR = [
+  [0, 4],
+  [1, 4], [1, 3], [2, 3], [3, 3], [3, 2], [3, 1], [3, 0], [4.5, 0], [6, 0], [7, 0],
+];
+export const TRACK = [0, 1, 2, 3].flatMap(k => SECTOR.map(c => rot(c, k)));
+
+// Izlazna polja: prvo polje staze uz kućicu.
 export const START = [0, 11, 22, 33];
 
-// Ulaz u cilj je s 9. polja od 10 prije vlastitog izlaznog polja
-// (10. polje ispred izlaza vlastite figure ne prolaze).
-// Zadnje polje cilja je gore na postolju u sredini.
-export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
-export const HOME = forAll([[1, 5], [2, 5], [3, 5], [4, 5]]);
+// U cilj se ulazi s 9. polja od 10 prije vlastitog izlaznog polja.
+// Cilj su 3 crna prstena na sredini strane, a 4. (najdublje) polje je gore na postolju.
+export const ENTRY_BACK = 2;
+export const HOME = forAll([[2, 6], [3, 6], [4, 6], [5, 6]]);
 
-// Kućice su u samim kutovima ploče.
-export const YARD = forAll([[0.3, 0.3], [1.25, 0.3], [0.3, 1.25], [1.25, 1.25]]);
+// Kućice su u kutovima ploče.
+export const YARD = forAll([[0, 0], [1, 0], [0, 1], [1, 1]]);
+
+// Zidovi (letvice i L-oblici; L ima kut u srednjoj točki), za gornji lijevi dio.
+export const WALLS = [
+  [[2, 0], [2, 2]],               // letvica uz kućicu
+  [[1, 2], [0, 2], [0, 3]],       // L-zid uz kućicu i izlazno polje
+  [[4, 1], [5, 1]],               // kratka letvica
+  [[5, 3], [5, 2], [4, 2]],       // L uz cilj
+  [[3, 4], [2, 4], [2, 5]],       // L između staze i cilja
+  [[1, 5], [1, 5]],               // kratki blok
+];
 
 export const PLAYERS = [
   { name: 'Zeleni', color: 0x2e9e4a, css: '#2e9e4a' },

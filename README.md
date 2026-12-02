@@ -24,6 +24,7 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 - radi na računalu i mobitelu (povuci za okretanje, dva prsta za zumiranje)
 
 ## Izgled
+- raspored polja i zidova prepisan s prave, ručno rađene ploče (mreža 13x13, simetrična)
 - sivi rebrasti lim s plavim okvirom i LED trakom; šuplji plavi zidovi iste debljine (letvice i L-oblici)
 - polja su metalne podloške
 - polja cilja su crni prstenovi koji vode do plavog postolja u sredini
