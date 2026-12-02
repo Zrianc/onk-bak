@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { hostRoom, joinRoom, cleanCode } from './net.js';
 import {
-  TRACK, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
+  GRID, TRACK, TRACK_STEPS, START, HOME, YARD, PLAYERS, cellOf, newState, legalMoves, applyMove,
   hasOnTrack, hasWon, aiChoose,
 } from './rules.js';
 
 // ---------- Osnovna scena ----------
+const BOARD = GRID + 2;               // ploča s rubom
+const MID = (GRID - 1) / 2;
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -35,7 +37,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(6, 16, 8);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 40 });
+Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 40 });
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
@@ -47,7 +49,7 @@ function resize() {
   camera.updateProjectionMatrix();
   // udalji kameru toliko da cijela ploča stane i na uskom (mobilnom) ekranu
   const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
-  const need = Math.max(18.5, 7.2 / Math.tan(hfov / 2) + 1.5);
+  const need = Math.max(18.5, (BOARD / 2 + 0.6) / Math.tan(hfov / 2) + 1.5);
   const dir = camera.position.clone().sub(controls.target).normalize();
   camera.position.copy(controls.target).addScaledVector(dir, need);
   controls.maxDistance = Math.max(30, need + 6);
@@ -58,13 +60,13 @@ resize();
 // ---------- Ploča ----------
 const BOARD_TOP = 0.5;
 const CELL_TOP = BOARD_TOP + 0.06;
-const toWorld = ([c, r]) => new THREE.Vector3(c - 5, CELL_TOP, r - 5);
+const toWorld = ([c, r]) => new THREE.Vector3(c - MID, CELL_TOP, r - MID);
 
 function boardTexture() {
   const S = 1024, cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
-  const px = v => (v + 1) * S / 12;
+  const px = v => (v - MID + BOARD / 2) * S / BOARD;
   g.fillStyle = '#f3e6c8';
   g.fillRect(0, 0, S, S);
   // suptilna tekstura drva
@@ -94,7 +96,7 @@ function boardTexture() {
   // linije prema ciljevima
   HOME.forEach((cells, p) => {
     g.strokeStyle = PLAYERS[p].css; g.lineWidth = 14;
-    const entry = TRACK[(START[p] + 39) % 40];
+    const entry = TRACK[(START[p] + TRACK.length - 1) % TRACK.length];
     g.beginPath(); g.moveTo(px(entry[0]), px(entry[1]));
     cells.forEach(([c, r]) => g.lineTo(px(c), px(r)));
     g.stroke();
@@ -103,7 +105,7 @@ function boardTexture() {
   g.fillStyle = '#6b5233';
   g.font = 'bold 34px Georgia, serif';
   g.textAlign = 'center';
-  g.fillText('Čovječe ne ljuti se', S / 2, px(10.75) + 12);
+  g.fillText('Čovječe ne ljuti se', S / 2, px(GRID - 0.5) + 30);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -117,7 +119,7 @@ function roundRect(g, x, y, w, h, r) {
 
 const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.7 });
 const board = new THREE.Mesh(
-  new THREE.BoxGeometry(12, BOARD_TOP, 12),
+  new THREE.BoxGeometry(BOARD, BOARD_TOP, BOARD),
   [wood, wood, new THREE.MeshStandardMaterial({ map: boardTexture(), roughness: 0.85 }), wood, wood, wood],
 );
 board.position.y = BOARD_TOP / 2;
@@ -127,7 +129,8 @@ scene.add(board);
 
 // okvir
 const frameMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1a, roughness: 0.6 });
-for (const [x, z, w, d] of [[0, -6.15, 12.6, 0.3], [0, 6.15, 12.6, 0.3], [-6.15, 0, 0.3, 12], [6.15, 0, 0.3, 12]]) {
+const H = BOARD / 2 + 0.15;
+for (const [x, z, w, d] of [[0, -H, BOARD + 0.6, 0.3], [0, H, BOARD + 0.6, 0.3], [-H, 0, 0.3, BOARD], [H, 0, 0.3, BOARD]]) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, BOARD_TOP + 0.2, d), frameMat);
   m.position.set(x, (BOARD_TOP + 0.2) / 2, z);
   m.castShadow = m.receiveShadow = true;
@@ -350,7 +353,7 @@ function show(ids) {
   for (const x of ['menu', 'localSetup', 'lobby', 'hud', 'win']) $(x).classList.toggle('hidden', !ids.includes(x));
 }
 
-const seatName = (seats, p) => (seats[p].kind === 'ai' ? 'Računalo' : seats[p].name || PLAYERS[p].name);
+const seatName = (seats, p) => (seats[p].kind === 'ai' ? PLAYERS[p].name : seats[p].name || PLAYERS[p].name);
 const pname = p => `<b style="color:${PLAYERS[p].css}">${esc(seatName(G.seats, p))}</b>`;
 const isMine = p => !!G && G.seats[p].kind === 'human' && G.seats[p].owner === myId;
 const setMsg = html => { $('msg').innerHTML = html; };
@@ -826,7 +829,7 @@ function startLocal() {
 function renderHud() {
   if (!G) return;
   $('players').innerHTML = ORDER.filter(p => G.state.active[p]).map(p => {
-    const done = G.state.pawns[p].filter(q => q >= 40).length;
+    const done = G.state.pawns[p].filter(q => q >= TRACK_STEPS).length;
     const t = G.seats[p].kind === 'ai' ? '🤖' : '🙂';
     return `<div class="prow ${p === G.current ? 'cur' : ''}">
       <span class="dot" style="background:${PLAYERS[p].css}"></span>

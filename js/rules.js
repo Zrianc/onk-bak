@@ -1,27 +1,33 @@
 // Pravila igre "Čovječe ne ljuti se" – čista logika, bez grafike.
-// Ploča je mreža 11x11, koordinate su [stupac, red].
+// Koordinate polja su [stupac, red].
 
-export const TRACK = [
-  [0,4],[1,4],[2,4],[3,4],[4,4],[4,3],[4,2],[4,1],[4,0],[5,0],
-  [6,0],[6,1],[6,2],[6,3],[6,4],[7,4],[8,4],[9,4],[10,4],[10,5],
-  [10,6],[9,6],[8,6],[7,6],[6,6],[6,7],[6,8],[6,9],[6,10],[5,10],
-  [4,10],[4,9],[4,8],[4,7],[4,6],[3,6],[2,6],[1,6],[0,6],[0,5],
-];
+// Staza je kvadratni prsten 12x12 = 44 polja: 4 izlazna polja,
+// a između svaka dva izlazna točno 10 polja na koja figure mogu stati.
+export const GRID = 12;
+export const TRACK = (() => {
+  const t = [];
+  for (let x = 5; x <= 11; x++) t.push([x, 0]);   // gore, od izlaznog polja zelenog
+  for (let y = 1; y <= 11; y++) t.push([11, y]);  // desno
+  for (let x = 10; x >= 0; x--) t.push([x, 11]);  // dolje
+  for (let y = 10; y >= 0; y--) t.push([0, y]);   // lijevo
+  for (let x = 1; x <= 4; x++) t.push([x, 0]);    // gore do početka
+  return t;
+})();
 
-export const START = [0, 10, 20, 30];
+export const START = [0, 11, 22, 33];
 
 export const HOME = [
-  [[1,5],[2,5],[3,5],[4,5]],
-  [[5,1],[5,2],[5,3],[5,4]],
-  [[9,5],[8,5],[7,5],[6,5]],
-  [[5,9],[5,8],[5,7],[5,6]],
+  [[4,1],[4,2],[4,3],[4,4]],
+  [[10,4],[9,4],[8,4],[7,4]],
+  [[7,10],[7,9],[7,8],[7,7]],
+  [[1,7],[2,7],[3,7],[4,7]],
 ];
 
 export const YARD = [
-  [[0,0],[1,0],[0,1],[1,1]],
-  [[9,0],[10,0],[9,1],[10,1]],
+  [[1,1],[2,1],[1,2],[2,2]],
+  [[9,1],[10,1],[9,2],[10,2]],
   [[9,9],[10,9],[9,10],[10,10]],
-  [[0,9],[1,9],[0,10],[1,10]],
+  [[1,9],[2,9],[1,10],[2,10]],
 ];
 
 export const PLAYERS = [
@@ -31,15 +37,34 @@ export const PLAYERS = [
   { name: 'Crveni', color: 0xd7322e, css: '#d7322e' },
 ];
 
-// Napredak figure: -1 = u kućici (start), 0..39 = na stazi, 40..43 = u cilju.
-export const LAST = 43;
+// Put svake boje: izlazno polje, zatim staza bez tuđih izlaznih polja
+// (ona se preskaču i ne broje kao korak), pa 4 polja cilja.
+export const PATH = [0, 1, 2, 3].map(p => {
+  const cells = [];
+  for (let k = 0; k < TRACK.length; k++) {
+    const a = (START[p] + k) % TRACK.length;
+    if (k > 0 && START.includes(a)) continue;
+    cells.push({ abs: a, cell: TRACK[a] });
+  }
+  HOME[p].forEach((c, k) => cells.push({ home: k, cell: c }));
+  return cells;
+});
 
-export const absIndex = (player, progress) => (START[player] + progress) % 40;
+// Napredak figure: -1 = u kućici (start), 0..TRACK_STEPS-1 = na stazi, dalje = u cilju.
+export const TRACK_STEPS = PATH[0].length - 4;
+export const LAST = PATH[0].length - 1;
+const IDX = PATH.map(path => {
+  const m = {};
+  path.forEach((c, i) => { if (c.abs !== undefined) m[c.abs] = i; });
+  return m;
+});
+
+export const absAt = (player, progress) => PATH[player][progress].abs;
+const onTrack = q => q >= 0 && q < TRACK_STEPS;
 
 export function cellOf(player, pawn, progress) {
   if (progress < 0) return YARD[player][pawn];
-  if (progress >= 40) return HOME[player][progress - 40];
-  return TRACK[absIndex(player, progress)];
+  return PATH[player][progress].cell;
 }
 
 export function newState(active) {
@@ -49,13 +74,13 @@ export function newState(active) {
   };
 }
 
-export const hasOnTrack = (state, p) => state.pawns[p].some(q => q >= 0 && q < 40);
-export const hasWon = (state, p) => state.pawns[p].every(q => q >= 40);
+export const hasOnTrack = (state, p) => state.pawns[p].some(onTrack);
+export const hasWon = (state, p) => state.pawns[p].every(q => q >= TRACK_STEPS);
 
 function occupantAt(state, abs, except) {
   for (let o = 0; o < 4; o++) {
     if (o === except || !state.active[o]) continue;
-    const k = state.pawns[o].findIndex(q => q >= 0 && q < 40 && absIndex(o, q) === abs);
+    const k = state.pawns[o].findIndex(q => onTrack(q) && absAt(o, q) === abs);
     if (k >= 0) return { player: o, pawn: k };
   }
   return null;
@@ -63,7 +88,7 @@ function occupantAt(state, abs, except) {
 
 export function legalMoves(state, player, roll) {
   const pawns = state.pawns[player];
-  const moves = [];
+  const all = [];
   pawns.forEach((p, i) => {
     let to;
     if (p < 0) {
@@ -74,10 +99,23 @@ export function legalMoves(state, player, roll) {
       if (to > LAST) return;
     }
     if (pawns.some((q, j) => j !== i && q === to)) return; // vlastita figura blokira
-    const capture = to < 40 ? occupantAt(state, absIndex(player, to), player) : null;
-    moves.push({ pawn: i, from: p, to, capture });
+    // u cilju nema preskakanja vlastitih figura
+    for (let s = Math.max(p + 1, TRACK_STEPS); s < to; s++) if (pawns.includes(s)) return;
+    const capture = to < TRACK_STEPS ? occupantAt(state, absAt(player, to), player) : null;
+    all.push({ pawn: i, from: p, to, capture });
   });
-  return moves;
+  // figura na izlaznom polju mora se prva maknuti
+  const exitPawn = pawns.indexOf(0);
+  if (exitPawn >= 0) {
+    const f = all.filter(m => m.pawn === exitPawn);
+    if (f.length) return f;
+  }
+  // šestica obavezno izvodi figuru iz kućice
+  if (roll === 6) {
+    const out = all.find(m => m.from < 0);
+    if (out) return [out];
+  }
+  return all;
 }
 
 export function applyMove(state, player, m) {
@@ -85,17 +123,17 @@ export function applyMove(state, player, m) {
   if (m.capture) state.pawns[m.capture.player][m.capture.pawn] = -1;
 }
 
-// Koliko je polje "opasno": broj protivničkih figura 1-6 polja iza njega.
+// Koliko je polje "opasno": broj protivničkih figura 1-6 koraka iza njega.
 function danger(state, player, progress) {
-  if (progress < 0 || progress >= 40) return 0;
-  const a = absIndex(player, progress);
+  if (!onTrack(progress)) return 0;
+  const a = absAt(player, progress);
   let d = 0;
   for (let o = 0; o < 4; o++) {
-    if (o === player || !state.active[o]) continue;
+    if (o === player || !state.active[o] || IDX[o][a] === undefined) continue;
     for (const q of state.pawns[o]) {
-      if (q < 0 || q >= 40) continue;
-      const dist = (a - absIndex(o, q) + 40) % 40;
-      if (dist >= 1 && dist <= 6 && q + dist < 40) d++;
+      if (!onTrack(q)) continue;
+      const dist = IDX[o][a] - q;
+      if (dist >= 1 && dist <= 6) d++;
     }
   }
   return d;
@@ -107,12 +145,11 @@ export function aiChoose(state, player, moves) {
     let s = Math.random() * 3;
     if (m.capture) s += 100;
     if (m.from < 0) s += 70;
-    if (m.to >= 40 && m.from < 40) s += 60;
-    if (m.to >= 40 && m.from >= 40) s += 5;
+    if (m.to >= TRACK_STEPS && m.from < TRACK_STEPS) s += 60;
+    if (m.to >= TRACK_STEPS && m.from >= TRACK_STEPS) s += 5 + m.to; // u cilju što dublje
     s -= danger(state, player, m.to) * 25;
     s += danger(state, player, m.from) * 20;
-    if (m.from >= 0 && m.from < 40) s += m.from * 0.4;
-    if (m.to === 0) s -= 0; // izlazak na start je već nagrađen
+    if (onTrack(m.from)) s += m.from * 0.4;
     if (s > bestScore) { bestScore = s; best = m; }
   }
   return best;

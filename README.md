@@ -17,6 +17,9 @@ Domaćin vodi igru: ako on zatvori stranicu, soba se zatvara. Ako neki drugi igr
 - online soba za do 4 igrača ili igra na jednom uređaju
 - 2–4 igrača: svaka boja može biti igrač, računalo ili isključena
 - animirana 3D kocka i figure koje skakuću polje po polje
+- staza od 44 polja: 4 izlazna polja i točno 10 polja između svaka dva
+- šestica obavezno izvodi figuru, a figura s izlaznog polja mora se prva maknuti
+- tuđa izlazna polja se preskaču, u cilju nema preskakanja
 - izbacivanje protivničkih figura, 3 pokušaja za šesticu, ponovno bacanje nakon 6
 - radi na računalu i mobitelu (povuci za okretanje, dva prsta za zumiranje)
 
