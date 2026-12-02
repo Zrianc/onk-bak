@@ -1,33 +1,36 @@
 // Pravila igre "Čovječe ne ljuti se" – čista logika, bez grafike.
 // Koordinate polja su [stupac, red].
 
-// Staza je kvadratni prsten 12x12 = 44 polja: 4 izlazna polja,
+// Staza je križ na mreži 12x12 s krakovima širine 4, a kutovi ploče (4x4)
+// ostaju slobodni za kućice. Staza ima 44 polja: 4 izlazna polja,
 // a između svaka dva izlazna točno 10 polja na koja figure mogu stati.
 export const GRID = 12;
 export const TRACK = (() => {
   const t = [];
-  for (let x = 5; x <= 11; x++) t.push([x, 0]);   // gore
-  for (let y = 1; y <= 11; y++) t.push([11, y]);  // desno
-  for (let x = 10; x >= 0; x--) t.push([x, 11]);  // dolje
-  for (let y = 10; y >= 0; y--) t.push([0, y]);   // lijevo
-  for (let x = 1; x <= 4; x++) t.push([x, 0]);    // gore do početka
+  const seg = (x0, y0, x1, y1) => {
+    const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+    for (let x = x0, y = y0; ; x += dx, y += dy) { t.push([x, y]); if (x === x1 && y === y1) break; }
+  };
+  seg(0, 4, 4, 4);   seg(4, 3, 4, 0);   seg(5, 0, 7, 0);   seg(7, 1, 7, 4);
+  seg(8, 4, 11, 4);  seg(11, 5, 11, 7); seg(10, 7, 7, 7);  seg(7, 8, 7, 11);
+  seg(6, 11, 4, 11); seg(4, 10, 4, 7);  seg(3, 7, 0, 7);   seg(0, 6, 0, 5);
   return t;
 })();
 
-// Izlazna polja: prvo polje staze uz kućicu u kutu ploče.
-export const START = [37, 4, 15, 26];
+// Izlazna polja: prvo polje staze ispred kućice u kutu ploče.
+export const START = [0, 11, 22, 33];
 
 // Ulaz u cilj je s 9. polja od 10 prije vlastitog izlaznog polja
 // (10. polje ispred izlaza vlastite figure ne prolaze).
 export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
 export const HOME = [
-  [[1,4],[2,4],[3,4],[4,4]],
-  [[7,1],[7,2],[7,3],[7,4]],
-  [[10,7],[9,7],[8,7],[7,7]],
-  [[4,10],[4,9],[4,8],[4,7]],
+  [[1,6],[2,6],[3,6],[4,6]],
+  [[5,1],[5,2],[5,3],[5,4]],
+  [[10,5],[9,5],[8,5],[7,5]],
+  [[6,10],[6,9],[6,8],[6,7]],
 ];
 
-// Kućice su uvijek u kutovima ploče.
+// Kućice su u kutovima ploče.
 export const YARD = [
   [[1,1],[2,1],[1,2],[2,2]],
   [[9,1],[10,1],[9,2],[10,2]],
