@@ -6,7 +6,7 @@
 export const GRID = 12;
 export const TRACK = (() => {
   const t = [];
-  for (let x = 5; x <= 11; x++) t.push([x, 0]);   // gore, od izlaznog polja zelenog
+  for (let x = 5; x <= 11; x++) t.push([x, 0]);   // gore
   for (let y = 1; y <= 11; y++) t.push([11, y]);  // desno
   for (let x = 10; x >= 0; x--) t.push([x, 11]);  // dolje
   for (let y = 10; y >= 0; y--) t.push([0, y]);   // lijevo
@@ -14,24 +14,25 @@ export const TRACK = (() => {
   return t;
 })();
 
-export const START = [0, 11, 22, 33];
+// Izlazna polja: prvo polje staze uz kućicu u kutu ploče.
+export const START = [37, 4, 15, 26];
 
 // Ulaz u cilj je s 9. polja od 10 prije vlastitog izlaznog polja
 // (10. polje ispred izlaza vlastite figure ne prolaze).
 export const ENTRY_BACK = 2; // ulaz je 2 polja prije vlastitog izlaznog polja
 export const HOME = [
-  [[3,1],[3,2],[3,3],[3,4]],
-  [[10,3],[9,3],[8,3],[7,3]],
-  [[8,10],[8,9],[8,8],[8,7]],
-  [[1,8],[2,8],[3,8],[4,8]],
+  [[1,4],[2,4],[3,4],[4,4]],
+  [[7,1],[7,2],[7,3],[7,4]],
+  [[10,7],[9,7],[8,7],[7,7]],
+  [[4,10],[4,9],[4,8],[4,7]],
 ];
 
-// Kućica je odmah iza obojenog izlaznog polja.
+// Kućice su uvijek u kutovima ploče.
 export const YARD = [
-  [[5,1],[6,1],[5,2],[6,2]],
-  [[10,5],[10,6],[9,5],[9,6]],
-  [[6,10],[5,10],[6,9],[5,9]],
-  [[1,6],[1,5],[2,6],[2,5]],
+  [[1,1],[2,1],[1,2],[2,2]],
+  [[9,1],[10,1],[9,2],[10,2]],
+  [[9,9],[10,9],[9,10],[10,10]],
+  [[1,9],[2,9],[1,10],[2,10]],
 ];
 
 export const PLAYERS = [
